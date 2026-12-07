@@ -8,6 +8,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
+    "start:shard": "npm run db:generate && tsx src/index.ts",
     "commands": "tsx src/deploy-commands.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
@@ -21,7 +22,9 @@
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
     "luxon": "^3.7.2",
+    "prisma": "7.10.1",
     "node-cron": "^4.2.1",
+    "tsx": "^4.20.6",
     "zod": "^4.1.12"
   },
   "devDependencies": {
@@ -29,8 +32,6 @@
     "@types/luxon": "^3.7.1",
     "@types/node": "^22.19.1",
     "@types/node-cron": "^3.0.11",
-    "prisma": "7.10.1",
-    "tsx": "^4.20.6",
     "typescript": "^5.9.3"
   },
   "overrides": {

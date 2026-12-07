@@ -7,7 +7,10 @@ Bot Discord em TypeScript, discord.js v14, Prisma/MySQL e API Express autenticad
 1. Copie `.env.example` para `.env` e preencha token Discord, IDs e conexão MySQL.
 2. Para iniciar sem MySQL durante um teste visual/limitado, defina `BOT_ONLY_MODE=true`. Os dados mantidos em memória podem se perder ao reiniciar.
 3. Para banco, API, métricas, `/config` e histórico, configure MySQL e use `BOT_ONLY_MODE=false`.
-4. Execute `START.bat` ou os comandos abaixo.
+4. Defina `DATABASE_URL` com a URL MySQL do provedor (incluindo usuário, senha, host, porta e banco). O bot extrai a configuração dessa URL e conecta com TLS; não é necessário preencher `DB_HOST`, `DB_USER` ou campos separados.
+5. Execute `START.bat` ou os comandos abaixo.
+
+Na Shard Cloud, configure o comando de inicialização como `npm run start:shard`. Ele gera o Prisma Client no próprio ambiente antes de executar o bot. Não use `tsx src/index.ts` diretamente.
 
 ```sh
 npm install
