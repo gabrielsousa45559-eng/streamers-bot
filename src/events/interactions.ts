@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonInteraction, ChatInputCommandInteraction, ChannelType, Client, EmbedBuilder, Events, ModalBuilder, ModalSubmitInteraction, PermissionFlagsBits, TextInputBuilder, TextInputStyle, ButtonStyle } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonInteraction, ChatInputCommandInteraction, ChannelType, Client, EmbedBuilder, Events, FileUploadBuilder, LabelBuilder, ModalBuilder, ModalSubmitInteraction, PermissionFlagsBits, TextInputBuilder, TextInputStyle, ButtonStyle } from 'discord.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { prisma } from '../db';
@@ -12,11 +12,18 @@ import { publicPanelKinds, publishPanel } from '../panels/publish';
 
 const questions = ['Nome do Canal / Perfil', 'Plataforma principal (TikTok, YouTube, Twitch, Kick ou outra)', 'Link direto do canal', 'Idade real', 'Quantidade de seguidores/inscritos', 'ID na cidade (ou se ainda vai criar)', 'Há quanto tempo joga GTA RP e qual o foco do conteúdo?', '[RP — Metagaming] O que faria se o chat passasse informação privilegiada durante uma ação?', '[RP — Amor à Vida] Como reagiria sob a mira de uma arma em abordagem ou sequestro?', 'Por que quer representar a cidade e quantas vezes por semana costuma fazer live?', 'Foto do perfil (envie uma imagem como anexo)'];
 const forms = new Map<string, { id: string; answers: string[]; step: number; last: number }>();
-const metricUploads = new Map<string, { name: string; cityId: string; minutes: number; channel: string; expires: number }>();
 type Field = [string, string, TextInputStyle, boolean];
 const short = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Short, required];
 const para = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Paragraph, required];
 function makeModal(id: string, title: string, fields: Field[]) { return new ModalBuilder().setCustomId(id).setTitle(title).addComponents(...fields.map(([key, label, style, required]) => new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setStyle(style).setRequired(required)))); }
+function makeMetricModal() {
+  return new ModalBuilder().setCustomId('metric:submit').setTitle('REGISTRAR MÉTRICAS').addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('name').setLabel('Nome do streamer').setStyle(TextInputStyle.Short).setRequired(true)),
+    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('city').setLabel('ID na cidade').setStyle(TextInputStyle.Short).setRequired(true)),
+    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('hours').setLabel('Horas transmitidas (sem limite)').setStyle(TextInputStyle.Short).setRequired(true)),
+    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('minutes').setLabel('Minutos (0 a 59)').setStyle(TextInputStyle.Short).setRequired(true)),
+  ).addLabelComponents(new LabelBuilder().setLabel('Print / comprovante da live').setDescription('Anexe uma imagem; ela será enviada apenas ao canal de aprovação.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
+}
 async function config(guildId: string) { return (await prisma.guildConfig.findUnique({ where: { guildId } }))?.values as Record<string, unknown> | undefined ?? {}; }
 async function isReviewer(i: ButtonInteraction | ModalSubmitInteraction) {
   if (!i.inGuild() || typeof i.member === 'string' || !i.member || !('roles' in i.member)) return false;
@@ -105,7 +112,7 @@ async function handleButton(client: Client, i: ButtonInteraction) {
   if (i.customId === 'form:start') return startForm(i);
   if (i.customId === 'live:start') return i.showModal(makeModal('live:submit', 'ESTOU ON • DISTRITO RP', [short('name', 'Nome de streamer'), short('city', 'ID na cidade'), short('link', 'Link da live'), short('title', 'Título da live')]));
   if (i.customId === 'live:stop') { if (!i.guildId) return i.reply({ content: 'Use dentro do servidor.', ephemeral: true }); const live = await finishLive(i.guildId, i.user.id); await i.reply({ content: `Live encerrada. Duração para conferência: **${Math.floor(live.durationMinutes! / 60)}h ${live.durationMinutes! % 60}min**. Registre as métricas pelo painel.`, ephemeral: true }); return audit(i.guildId, 'live.ended', i.user.id, live.id); }
-  if (i.customId === 'metric:start') return i.showModal(makeModal('metric:submit', 'REGISTRAR MÉTRICAS', [short('name', 'Nome do streamer'), short('city', 'ID na cidade'), short('hours', 'Horas transmitidas (sem limite)'), short('minutes', 'Minutos (0 a 59)')]));
+  if (i.customId === 'metric:start') return i.showModal(makeMetricModal());
   if (i.customId === 'absence:start') return i.showModal(makeModal('absence:submit', 'REGISTRAR AUSÊNCIA', [para('reason', 'Motivo da ausência'), short('return', 'Retorno previsto DD/MM/AAAA')]));
   if (['request:CAM', 'request:DV', 'request:BONUS'].includes(i.customId)) { const type = i.customId.slice('request:'.length); return i.showModal(makeModal(`request:submit:${type}`, `SOLICITAR ${type}`, [type === 'BONUS' ? para('reason', 'Descreva a bonificação') : short('reason', `Motivo do pedido ${type}`)])); }
   if (i.customId === 'ticket:SUPPORT' || i.customId === 'ticket:QUESTIONS') return openTicket(i, i.customId.endsWith('SUPPORT') ? 'SUPPORT' : 'QUESTIONS');
@@ -158,13 +165,30 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     const hours = Number(i.fields.getTextInputValue('hours'));
     const minutePart = Number(i.fields.getTextInputValue('minutes'));
     const totalMinutes = hours * 60 + minutePart;
-    if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isInteger(minutePart) || minutePart < 0 || minutePart > 59 || totalMinutes < 1 || !i.channelId || !i.guildId) {
+    if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isInteger(minutePart) || minutePart < 0 || minutePart > 59 || !Number.isSafeInteger(totalMinutes) || totalMinutes < 1 || totalMinutes > 2_147_483_647 || !i.guildId) {
       return i.reply({ content: 'Informe horas inteiras sem limite e minutos entre 0 e 59. Exemplo: 20 horas e 30 minutos.', ephemeral: true });
     }
-    metricUploads.set(i.user.id, { name: i.fields.getTextInputValue('name'), cityId: i.fields.getTextInputValue('city'), minutes: totalMinutes, channel: i.channelId, expires: Date.now() + 180_000 });
-    await i.reply({ content: 'Agora envie a captura de tela como imagem neste canal dentro de **3 minutos**. A métrica será encaminhada ao canal de aprovação.', ephemeral: true });
-    setTimeout(() => { if ((metricUploads.get(i.user.id)?.expires ?? 0) <= Date.now()) metricUploads.delete(i.user.id); }, 180_000);
-    return;
+    const uploaded = i.fields.getUploadedFiles('proof', true).first();
+    const isImage = uploaded && (uploaded.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(uploaded.name));
+    if (!uploaded || !isImage) return i.reply({ content: 'Anexe uma captura de tela como imagem para enviar a métrica.', ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    const channel = await reviewChannel(guildId, 'metricReviewChannelId');
+    const response = await fetch(uploaded.url);
+    if (!response.ok) throw new Error('Não consegui acessar o print anexado. Abra o formulário e envie a imagem novamente.');
+    const file = Buffer.from(await response.arrayBuffer());
+    if (file.length > 10 * 1024 * 1024) throw new Error('O print precisa ter no máximo 10 MB.');
+    const safeName = (uploaded.name || 'comprovante.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const streamer = await getOrCreateStreamer(guildId, i.user.id, i.fields.getTextInputValue('name'));
+    const metric = await prisma.metricSubmission.create({ data: { streamerId: streamer.id, displayName: i.fields.getTextInputValue('name'), cityId: i.fields.getTextInputValue('city'), durationMinutes: totalMinutes, proofUrl: uploaded.url } });
+    try {
+      const review = await channel.send({ embeds: [embed('📊 MÉTRICA AGUARDANDO APROVAÇÃO', `<@${i.user.id}>\n**${metric.displayName}** • ID ${metric.cityId}\n**${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}min**`).setImage(`attachment://${safeName}`)], files: [new AttachmentBuilder(file, { name: safeName })], components: [new ActionRowBuilder<any>().addComponents(button(`metric:approve:${metric.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`metric:reject:${metric.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
+      await prisma.metricSubmission.update({ where: { id: metric.id }, data: { reviewMessageId: review.id, proofUrl: review.attachments.first()?.url ?? uploaded.url } });
+    } catch (error) {
+      await prisma.metricSubmission.delete({ where: { id: metric.id } }).catch(() => undefined);
+      throw error;
+    }
+    await audit(guildId, 'metric.submitted', i.user.id, metric.id);
+    return i.editReply('✅ Print recebido e encaminhado ao canal de aprovação. O arquivo não foi publicado neste canal.');
   }
   if (i.customId === 'absence:submit') {
     const [d, m, y] = i.fields.getTextInputValue('return').split('/').map(Number); const expectedReturn = new Date(y!, m! - 1, d!); if (expectedReturn < new Date() || expectedReturn.getDate() !== d) return i.reply({ content: 'Informe uma data futura no formato DD/MM/AAAA.', ephemeral: true });
@@ -215,23 +239,6 @@ export function registerInteractions(client: Client) {
         else { const answer = message.content.trim(); if (!answer) return message.reply('Escreva sua resposta.'); if (run.step === 2 && !validHttpUrl(answer)) return message.reply('Envie um link http(s) válido.'); run.answers.push(answer); }
         run.step++; if (run.step < questions.length) return askQuestion(client, message.author.id); await submitForm(client, env.DISCORD_GUILD_ID, message.author.id, run); return message.reply('✅ Formulário encaminhado para análise.');
       }
-      const pending = metricUploads.get(message.author.id);
-      if (pending && message.guild && pending.channel === message.channelId) {
-        if (Date.now() > pending.expires) { metricUploads.delete(message.author.id); return message.reply('Prazo de 3 minutos encerrado. Abra novamente o painel de métricas.'); }
-        const image = message.attachments.find(a => a.contentType?.startsWith('image/')); if (!image) return message.reply('Anexe a captura como imagem.');
-        const channel = await reviewChannel(message.guild.id, 'metricReviewChannelId');
-        const streamer = await getOrCreateStreamer(message.guild.id, message.author.id, pending.name);
-        const metric = await prisma.metricSubmission.create({ data: { streamerId: streamer.id, displayName: pending.name, cityId: pending.cityId, durationMinutes: pending.minutes, proofUrl: image.url } });
-        try {
-          const review = await channel.send({ embeds: [embed('📊 MÉTRICA AGUARDANDO APROVAÇÃO', `<@${message.author.id}>\n**${pending.name}** • ID ${pending.cityId}\n**${Math.floor(pending.minutes / 60)}h ${pending.minutes % 60}min**`).setImage(image.url)], components: [new ActionRowBuilder<any>().addComponents(button(`metric:approve:${metric.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`metric:reject:${metric.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
-          await prisma.metricSubmission.update({ where: { id: metric.id }, data: { reviewMessageId: review.id } });
-        } catch (error) {
-          await prisma.metricSubmission.delete({ where: { id: metric.id } }).catch(() => undefined);
-          throw error;
-        }
-        metricUploads.delete(message.author.id);
-        return message.reply('✅ Métrica encaminhada para aprovação. Só horas aprovadas entram nos totais.');
-      }
-    } catch (error) { console.error('MessageCreate error:', error); if (message.guild) await message.reply('Não consegui encaminhar sua métrica. Confira se o banco está conectado e se o bot tem permissão para enviar mensagens no canal de aprovação. Tente novamente pelo painel.').catch(() => undefined); }
+    } catch (error) { console.error('MessageCreate error:', error); }
   });
 }
