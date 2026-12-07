@@ -22,7 +22,7 @@ function databaseErrorDetails(error: unknown) {
     if (!value || typeof value !== 'object' || visited.has(value)) continue;
     visited.add(value);
     const row = value as Record<string, unknown>;
-    for (const key of ['code', 'originalCode', 'state', 'message', 'originalMessage']) {
+    for (const key of ['code', 'originalCode', 'state', 'message', 'originalMessage', 'cause']) {
       const item = row[key];
       if (typeof item === 'string' || typeof item === 'number') {
         const safe = String(item).replace(/mysql:\/\/[^\s'"`]+/gi, 'mysql://[redacted]').replace(/(password\s*[:=]\s*)[^\s,;]+/gi, '$1[redacted]');
