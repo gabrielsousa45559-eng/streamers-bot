@@ -10,7 +10,7 @@ export const env = schema.parse(process.env);
 export const brand = { name: 'Estúdio Streamer — Distrito RP', color: 0xf5b400 } as const;
 
 // DATABASE_URL is the source of truth for both the bot and Prisma CLI.
-// Shard Cloud requires TLS for remote MySQL connections.
+// The current Shard Cloud MySQL endpoint rejects TLS connections.
 export function mysqlConnectionOptions() {
   let url: URL;
   try {
@@ -40,7 +40,7 @@ export function mysqlConnectionOptions() {
     user,
     password,
     database,
-    ssl: true,
+    ssl: false,
     connectionLimit: 5,
   };
 }
