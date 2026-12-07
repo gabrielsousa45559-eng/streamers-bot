@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum ApplicationStatus {
+  IN_PROGRESS
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum StreamerLevel {
+  LEVEL_1
+  LEVEL_2
+  LEVEL_3
+  LEVEL_4
+}
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum RequestType {
+  DV
+  CAM
+  BONUS
+}
+enum TicketType {
+  SUPPORT
+  QUESTIONS
+}
+enum TicketStatus {
+  OPEN
+  CLOSED
+}
+enum MetricStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum PanelKind {
+  REQUIREMENTS
+  BENEFITS
+  RULES
+  VOUCHER_RULES
+  APPLICATION
+  LIVE
+  METRICS
+  ABSENCE
+  CAM_REQUEST
+  DV_REQUEST
+  BONUS_REQUEST
+  TICKETS
+  RANKING
+}
+enum AbsenceStatus {
+  ACTIVE
+  ENDED
+}
+
+model GuildConfig {
+  id String @id @default(cuid())
+  guildId String @unique
+  values Json
+  weeklyGoalMinutes Int @default(1080)
+  monthlyGoalMinutes Int @default(4320)
+  monthlyPrizeMinimumMinutes Int @default(4320)
+  updatedAt DateTime @updatedAt
+}
+
+model PanelContent {
+  id String @id @default(cuid())
+  guildId String
+  kind PanelKind
+  title String @db.VarChar(256)
+  body String @db.Text
+  imageUrl String? @db.VarChar(2048)
+  channelId String?
+  messageId String?
+  updatedAt DateTime @updatedAt
+  @@unique([guildId, kind])
+}
+
+model Streamer {
+  id String @id @default(cuid())
+  guildId String
+  discordId String
+  displayName String?
+  cityId String?
+  level StreamerLevel?
+  approvedAt DateTime?
+  active Boolean @default(false)
+  createdAt DateTime @default(now())
+  applications Application[]
+  lives LiveSession[]
+  metrics MetricSubmission[]
+  absences Absence[]
+  requests StaffRequest[]
+  vouchers Voucher[]
+  @@unique([guildId, discordId])
+  @@index([guildId, active])
+}
+
+model Application {
+  id String @id @default(cuid())
+  guildId String
+  applicantId String
+  streamerId String?
+  streamer Streamer? @relation(fields: [streamerId], references: [id])
+  answers Json
+  profileImageUrl String? @db.VarChar(2048)
+  status ApplicationStatus @default(IN_PROGRESS)
+  reviewChannelId String?
+  reviewMessageId String?
+  reviewerId String?
+  reviewReason String? @db.Text
+  submittedAt DateTime?
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([guildId, applicantId, status])
+}
+
+model LiveSession {
+  id String @id @default(cuid())
+  streamerId String
+  streamer Streamer @relation(fields: [streamerId], references: [id])
+  title String @db.VarChar(256)
+  link String @db.VarChar(2048)
+  startedAt DateTime @default(now())
+  endedAt DateTime?
+  durationMinutes Int?
+  announcementChannelId String?
+  announcementMessageId String?
+  @@index([streamerId, endedAt])
+  @@index([startedAt])
+}
+
+model MetricSubmission {
+  id String @id @default(cuid())
+  streamerId String
+  streamer Streamer @relation(fields: [streamerId], references: [id])
+  displayName String
+  cityId String
+  durationMinutes Int
+  proofUrl String @db.VarChar(2048)
+  status MetricStatus @default(PENDING)
+  submittedAt DateTime @default(now())
+  reviewerId String?
+  reviewReason String? @db.Text
+  reviewedAt DateTime?
+  reviewMessageId String?
+  @@index([streamerId, status, submittedAt])
+  @@index([status, submittedAt])
+}
+
+model Absence {
+  id String @id @default(cuid())
+  streamerId String
+  streamer Streamer @relation(fields: [streamerId], references: [id])
+  reason String @db.Text
+  expectedReturn DateTime
+  status AbsenceStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  endedAt DateTime?
+  @@index([streamerId, status])
+}
+
+model StaffRequest {
+  id String @id @default(cuid())
+  streamerId String
+  streamer Streamer @relation(fields: [streamerId], references: [id])
+  type RequestType
+  details Json
+  status ReviewStatus @default(PENDING)
+  reviewerId String?
+  reviewReason String? @db.Text
+  reviewMessageId String?
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+  @@index([status, createdAt])
+}
+
+model Ticket {
+  id String @id @default(cuid())
+  guildId String
+  channelId String @unique
+  openerId String
+  type TicketType
+  status TicketStatus @default(OPEN)
+  claimedById String?
+  createdAt DateTime @default(now())
+  closedAt DateTime?
+  transcriptUrl String? @db.VarChar(2048)
+  @@index([guildId, openerId, status])
+}
+
+model Voucher {
+  id String @id @default(cuid())
+  streamerId String
+  streamer Streamer @relation(fields: [streamerId], references: [id])
+  code String @unique @db.VarChar(64)
+  amount Decimal @db.Decimal(10, 2)
+  cycle String @db.VarChar(7)
+  createdAt DateTime @default(now())
+  @@index([cycle, createdAt])
+}
+
+model AuditLog {
+  id String @id @default(cuid())
+  guildId String
+  actorId String?
+  action String @db.VarChar(80)
+  subjectId String?
+  details Json?
+  createdAt DateTime @default(now())
+  @@index([guildId, createdAt])
+}
