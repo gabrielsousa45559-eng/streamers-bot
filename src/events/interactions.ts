@@ -12,9 +12,7 @@ import { publicPanelKinds, publishPanel } from '../panels/publish';
 
 const questions = ['Nome do Canal / Perfil', 'Plataforma principal (TikTok, YouTube, Twitch, Kick ou outra)', 'Link direto do canal', 'Idade real', 'Quantidade de seguidores/inscritos', 'ID na cidade (ou se ainda vai criar)', 'Há quanto tempo joga GTA RP e qual o foco do conteúdo?', '[RP — Metagaming] O que faria se o chat passasse informação privilegiada durante uma ação?', '[RP — Amor à Vida] Como reagiria sob a mira de uma arma em abordagem ou sequestro?', 'Por que quer representar a cidade e quantas vezes por semana costuma fazer live?', 'Foto do perfil (envie uma imagem como anexo)'];
 const forms = new Map<string, { id: string; answers: string[]; step: number; last: number }>();
-const demoApplications = new Map<string, { guildId: string; answers: string[]; reviewMessageId: string }>();
 const metricUploads = new Map<string, { name: string; cityId: string; minutes: number; channel: string; expires: number }>();
-const botOnlyMode = process.env.BOT_ONLY_MODE?.trim().toLowerCase() === 'true';
 type Field = [string, string, TextInputStyle, boolean];
 const short = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Short, required];
 const para = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Paragraph, required];
@@ -23,13 +21,12 @@ async function config(guildId: string) { return (await prisma.guildConfig.findUn
 async function isReviewer(i: ButtonInteraction | ModalSubmitInteraction) {
   if (!i.inGuild() || typeof i.member === 'string' || !i.member || !('roles' in i.member)) return false;
   if (i.memberPermissions?.has(PermissionFlagsBits.Administrator) || i.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
-  const roleId = botOnlyMode ? process.env.ROLE_REVIEWER_ID : (await config(i.guildId)).reviewerRoleId;
+  const roleId = (await config(i.guildId)).reviewerRoleId;
   return typeof roleId === 'string' && 'cache' in i.member.roles && i.member.roles.cache.has(roleId);
 }
-async function audit(guildId: string, action: string, actorId?: string, subjectId?: string, details?: object) { if (!botOnlyMode) await prisma.auditLog.create({ data: { guildId, action, actorId, subjectId, details } }); }
+async function audit(guildId: string, action: string, actorId?: string, subjectId?: string, details?: object) { await prisma.auditLog.create({ data: { guildId, action, actorId, subjectId, details } }); }
 async function reviewChannel(guildId: string, setting: string) {
-  const demoMap: Record<string, string> = { formReviewChannelId: 'CHANNEL_FORM_REVIEW_ID' };
-  const id = botOnlyMode ? process.env[demoMap[setting] ?? ''] : (await config(guildId))[setting];
+  const id = (await config(guildId))[setting];
   if (typeof id !== 'string') throw new Error(`Configure ${setting} com /config canal antes de usar este painel.`);
   const { client } = await import('../bot/client'); const channel = await client.channels.fetch(id);
   if (!channel?.isTextBased() || channel.isDMBased()) throw new Error('Canal de revisão inválido.');
@@ -43,22 +40,21 @@ async function startForm(i: ButtonInteraction) {
   if (forms.has(i.user.id)) return i.reply({ content: 'Você já tem um formulário em andamento na DM.', ephemeral: true });
   await i.deferReply({ ephemeral: true });
   try {
-    if (!botOnlyMode && await prisma.application.findFirst({ where: { guildId: i.guildId, applicantId: i.user.id, status: 'PENDING' } })) return i.editReply('Seu formulário já está aguardando análise.');
-    await i.user.createDM(); const record = botOnlyMode ? null : await prisma.application.create({ data: { guildId: i.guildId, applicantId: i.user.id, answers: [] } });
-    forms.set(i.user.id, { id: record?.id ?? `demo-${i.user.id}-${Date.now()}`, answers: [], step: 0, last: Date.now() });
+    if (await prisma.application.findFirst({ where: { guildId: i.guildId, applicantId: i.user.id, status: 'PENDING' } })) return i.editReply('Seu formulário já está aguardando análise.');
+    await i.user.createDM(); const record = await prisma.application.create({ data: { guildId: i.guildId, applicantId: i.user.id, answers: [] } });
+    forms.set(i.user.id, { id: record.id, answers: [], step: 0, last: Date.now() });
     await i.user.send({ embeds: [embed('📝 RECRUTAMENTO • ESTÚDIO STREAMER', 'Sua próxima história na Distrito começa aqui. Responda às perguntas no privado e, ao final, envie uma imagem do seu perfil. A equipe vai analisar sua inscrição.')] , files: questionBanner() });
     await askQuestion(i.client, i.user.id); return i.editReply('Enviei o formulário por mensagem privada.');
   } catch { forms.delete(i.user.id); return i.editReply('Não consegui enviar uma DM. Ative mensagens diretas deste servidor e tente de novo.'); }
 }
 async function submitForm(client: Client, guildId: string, userId: string, run: { id: string; answers: string[] }) {
-  const app = botOnlyMode ? null : await prisma.application.update({ where: { id: run.id }, data: { answers: run.answers, profileImageUrl: run.answers.at(-1), status: 'PENDING', submittedAt: new Date() } }); forms.delete(userId);
+  const app = await prisma.application.update({ where: { id: run.id }, data: { answers: run.answers, profileImageUrl: run.answers.at(-1), status: 'PENDING', submittedAt: new Date() } }); forms.delete(userId);
   const channel = await reviewChannel(guildId, 'formReviewChannelId');
   const reviewEmbed = embed('📝 NOVO FORMULÁRIO • ESTÚDIO STREAMER', `**Candidato:** <@${userId}>\n**Níveis em ordem de força:** Level 4 → Level 3 → Level 2 → Level 1\n**Categorias:** Veterano / Criador (Levels 4–3) e Iniciante (Levels 2–1)\n\n${run.answers.slice(0, -1).map((answer, n) => `**${n + 1}. ${questions[n]}**\n${answer}`).join('\n\n')}`).setImage(run.answers.at(-1) ?? null);
   const message = await channel.send({ embeds: [reviewEmbed], components: [new ActionRowBuilder<any>().addComponents(button(`form:approve:${userId}:LEVEL_4`, 'Veterano • L4', ButtonStyle.Primary, '4️⃣'), button(`form:approve:${userId}:LEVEL_3`, 'Veterano • L3', ButtonStyle.Primary, '3️⃣'), button(`form:approve:${userId}:LEVEL_2`, 'Iniciante • L2', ButtonStyle.Success, '2️⃣'), button(`form:approve:${userId}:LEVEL_1`, 'Iniciante • L1', ButtonStyle.Success, '1️⃣')), new ActionRowBuilder<any>().addComponents(button(`form:reject:${userId}`, 'Negar formulário', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
-  if (botOnlyMode) demoApplications.set(userId, { guildId, answers: run.answers, reviewMessageId: message.id });
-  else await prisma.application.update({ where: { id: app!.id }, data: { reviewChannelId: message.channelId, reviewMessageId: message.id } });
+  await prisma.application.update({ where: { id: app.id }, data: { reviewChannelId: message.channelId, reviewMessageId: message.id } });
   await sendDM(client, userId, '✅ FORMULÁRIO ENVIADO', 'Sua inscrição foi encaminhada para avaliação. Você receberá a decisão por DM.');
-  await audit(guildId, 'application.submitted', userId, app?.id);
+  await audit(guildId, 'application.submitted', userId, app.id);
 }
 function bounds(period: 'week' | 'month') { const now = new Date(); const from = period === 'week' ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)) : new Date(now.getFullYear(), now.getMonth(), 1); from.setHours(0, 0, 0, 0); const until = period === 'week' ? new Date(from.getTime() + 7 * 86400000) : new Date(now.getFullYear(), now.getMonth() + 1, 1); return { from, until }; }
 async function showRanking(i: ButtonInteraction) { const w = bounds('week'), m = bounds('month'); const [weekly, monthly] = await Promise.all([leaderboard(w.from, w.until), leaderboard(m.from, m.until)]); const list = (rows: typeof weekly) => rows.length ? rows.map((x, n) => `**${n + 1}.** ${x.streamer.displayName ?? ''} <@${x.streamer.discordId}> — **${(x.minutes / 60).toFixed(1)}h**`).join('\n') : '_Ainda sem métricas aprovadas._'; return i.reply({ embeds: [embed('🏆 RANKING DE STREAMERS', `**SEMANA**\n${list(weekly)}\n\n**MÊS**\n${list(monthly)}`)], ephemeral: true }); }
@@ -106,22 +102,10 @@ async function makeTranscript(channel: import('discord.js').TextChannel): Promis
 function escapeHtml(value: string) { return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!); }
 
 async function handleButton(client: Client, i: ButtonInteraction) {
-  if (botOnlyMode && !i.customId.startsWith('form:approve:') && !i.customId.startsWith('form:reject:')) {
-    if (i.customId === 'live:start') return i.showModal(makeModal('live:submit', 'ESTOU ON • DISTRITO RP', [short('name', 'Nome de streamer'), short('city', 'ID na cidade'), short('link', 'Link da live'), short('title', 'Título da live')]));
-    if (i.customId === 'metric:start') return i.showModal(makeModal('metric:submit', 'REGISTRAR MÉTRICAS', [short('name', 'Nome do streamer'), short('city', 'ID na cidade'), short('minutes', 'Duração total em minutos')]));
-    if (i.customId === 'absence:start') return i.showModal(makeModal('absence:submit', 'REGISTRAR AUSÊNCIA', [para('reason', 'Motivo da ausência'), short('return', 'Retorno previsto DD/MM/AAAA')]));
-    if (['request:CAM', 'request:DV', 'request:BONUS'].includes(i.customId)) { const type = i.customId.slice('request:'.length); return i.showModal(makeModal(`request:submit:${type}`, `SOLICITAR ${type}`, [type === 'BONUS' ? para('reason', 'Descreva a bonificação') : short('reason', `Motivo do pedido ${type}`)])); }
-    if (i.customId === 'form:start') return startForm(i);
-    if (i.customId === 'live:stop') return i.reply({ content: '⏹️ O encerramento de lives será habilitado quando o banco estiver configurado.', ephemeral: true });
-    if (i.customId === 'ranking:show') return i.reply({ content: '🏆 O ranking será exibido quando houver métricas no banco.', ephemeral: true });
-    if (i.customId.startsWith('form:') || i.customId.startsWith('metric:') || i.customId.startsWith('request:')) return i.reply({ content: 'A análise destas solicitações será habilitada quando o banco estiver configurado.', ephemeral: true });
-    if (i.customId.startsWith('ticket:')) return i.reply({ content: '🎫 Os tickets serão habilitados quando o banco estiver configurado.', ephemeral: true });
-    return i.reply({ content: 'Este botão ficará disponível quando o banco estiver configurado.', ephemeral: true });
-  }
   if (i.customId === 'form:start') return startForm(i);
   if (i.customId === 'live:start') return i.showModal(makeModal('live:submit', 'ESTOU ON • DISTRITO RP', [short('name', 'Nome de streamer'), short('city', 'ID na cidade'), short('link', 'Link da live'), short('title', 'Título da live')]));
   if (i.customId === 'live:stop') { if (!i.guildId) return i.reply({ content: 'Use dentro do servidor.', ephemeral: true }); const live = await finishLive(i.guildId, i.user.id); await i.reply({ content: `Live encerrada. Duração para conferência: **${Math.floor(live.durationMinutes! / 60)}h ${live.durationMinutes! % 60}min**. Registre as métricas pelo painel.`, ephemeral: true }); return audit(i.guildId, 'live.ended', i.user.id, live.id); }
-  if (i.customId === 'metric:start') return i.showModal(makeModal('metric:submit', 'REGISTRAR MÉTRICAS', [short('name', 'Nome do streamer'), short('city', 'ID na cidade'), short('minutes', 'Duração total em minutos')]));
+  if (i.customId === 'metric:start') return i.showModal(makeModal('metric:submit', 'REGISTRAR MÉTRICAS', [short('name', 'Nome do streamer'), short('city', 'ID na cidade'), short('hours', 'Horas transmitidas (sem limite)'), short('minutes', 'Minutos (0 a 59)')]));
   if (i.customId === 'absence:start') return i.showModal(makeModal('absence:submit', 'REGISTRAR AUSÊNCIA', [para('reason', 'Motivo da ausência'), short('return', 'Retorno previsto DD/MM/AAAA')]));
   if (['request:CAM', 'request:DV', 'request:BONUS'].includes(i.customId)) { const type = i.customId.slice('request:'.length); return i.showModal(makeModal(`request:submit:${type}`, `SOLICITAR ${type}`, [type === 'BONUS' ? para('reason', 'Descreva a bonificação') : short('reason', `Motivo do pedido ${type}`)])); }
   if (i.customId === 'ticket:SUPPORT' || i.customId === 'ticket:QUESTIONS') return openTicket(i, i.customId.endsWith('SUPPORT') ? 'SUPPORT' : 'QUESTIONS');
@@ -132,24 +116,6 @@ async function handleButton(client: Client, i: ButtonInteraction) {
     const [, action, userId, selectedLevel] = i.customId.split(':'); if (action === 'reject') return i.showModal(makeModal(`form:reject:${userId}`, 'NEGAR FORMULÁRIO', [para('reason', 'Motivo enviado ao candidato')]));
     const level = selectedLevel as StreamerLevel;
     if (!['LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'LEVEL_4'].includes(level)) return i.reply({ content: 'Selecione o botão do nível que a equipe aprovou.', ephemeral: true });
-    if (botOnlyMode) {
-      const pendingDemo = demoApplications.get(userId!);
-      if (!pendingDemo || pendingDemo.guildId !== i.guildId || pendingDemo.reviewMessageId !== i.message.id) return i.reply({ content: 'Este formulário demonstrativo já foi analisado ou expirou.', ephemeral: true });
-      const answers = pendingDemo.answers; const displayName = typeof answers[0] === 'string' ? answers[0] : 'Streamer';
-      const levelNumber = level.slice(-1); const roleId = process.env[`ROLE_STREAMER_LEVEL_${levelNumber}_ID`];
-      if (!roleId || roleId.includes('[INSERIR')) return i.reply({ content: `Configure ROLE_STREAMER_LEVEL_${levelNumber}_ID para aprovar neste nível.`, ephemeral: true });
-      await i.deferUpdate();
-      const guild = await i.client.guilds.fetch(i.guildId!); const member = await guild.members.fetch(userId!);
-      const otherRoles = [1, 2, 3, 4].map(number => process.env[`ROLE_STREAMER_LEVEL_${number}_ID`]).filter((id): id is string => Boolean(id) && id !== roleId && member.roles.cache.has(id!));
-      if (otherRoles.length) await member.roles.remove(otherRoles, 'Alteração do nível no formulário demonstrativo');
-      await member.roles.add(roleId, 'Formulário demonstrativo aprovado');
-      const nickname = `STREAMER ${levelNumber} | ${displayName}`.slice(0, 32); await member.setNickname(nickname, 'Formulário demonstrativo aprovado');
-      const category = ['LEVEL_1', 'LEVEL_2'].includes(level) ? 'Streamer Iniciante' : 'Criador de Conteúdo Veterano';
-      await sendDM(client, userId!, '✅ FORMULÁRIO APROVADO', `Você foi aprovado como **${category} • ${level.replace('_', ' ')}**. Apelido: **${nickname}**.`);
-      demoApplications.delete(userId!);
-      await i.message.edit({ embeds: [embed('✅ FORMULÁRIO APROVADO', `Candidato: <@${userId}>\nCategoria: **${category}**\nCargo aplicado: <@&${roleId}>\nApelido atualizado: **${nickname}**\nAprovado por: <@${i.user.id}>`)], components: [] });
-      return;
-    }
     const pending = await prisma.application.findFirst({ where: { guildId: i.guildId!, applicantId: userId!, status: 'PENDING' }, orderBy: { submittedAt: 'desc' } }); if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Este formulário já foi analisado.', ephemeral: true });
     const answers = Array.isArray(pending.answers) ? pending.answers : []; const displayName = typeof answers[0] === 'string' ? answers[0] : 'Streamer';
     const member = await i.client.guilds.fetch(i.guildId!).then(g => g.members.fetch(userId!)); await applyConfiguredStreamerRole(member, level, displayName);
@@ -180,7 +146,6 @@ async function resolveRequest(client: Client, i: ButtonInteraction, id: string, 
 }
 
 async function handleModal(client: Client, i: ModalSubmitInteraction) {
-  if (botOnlyMode && !i.customId.startsWith('form:reject:')) return i.reply({ content: '✅ Recebi sua resposta de demonstração. Este fluxo ainda não salva no banco.', ephemeral: true });
   if (!i.guildId || !i.guild) return i.reply({ content: 'Este fluxo precisa ser aberto no servidor.', ephemeral: true }); const guildId = i.guildId;
   if (i.customId === 'live:submit') {
     const link = validHttpUrl(i.fields.getTextInputValue('link')); if (!link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
@@ -190,8 +155,16 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     await i.reply({ content: '🔴 Live registrada e publicada com nome, arroba, ID e link.', ephemeral: true }); return audit(guildId, 'live.started', i.user.id, result.live.id);
   }
   if (i.customId === 'metric:submit') {
-    const minutes = Number(i.fields.getTextInputValue('minutes')); if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440 || !i.channelId) return i.reply({ content: 'Informe minutos entre 1 e 1440 e inicie no canal do painel.', ephemeral: true });
-    metricUploads.set(i.user.id, { name: i.fields.getTextInputValue('name'), cityId: i.fields.getTextInputValue('city'), minutes, channel: i.channelId, expires: Date.now() + 180_000 }); await i.reply({ content: 'Envie uma captura de tela como imagem neste canal dentro de **3 minutos**.', ephemeral: true }); setTimeout(() => { if ((metricUploads.get(i.user.id)?.expires ?? 0) <= Date.now()) metricUploads.delete(i.user.id); }, 180_000); return;
+    const hours = Number(i.fields.getTextInputValue('hours'));
+    const minutePart = Number(i.fields.getTextInputValue('minutes'));
+    const totalMinutes = hours * 60 + minutePart;
+    if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isInteger(minutePart) || minutePart < 0 || minutePart > 59 || totalMinutes < 1 || !i.channelId || !i.guildId) {
+      return i.reply({ content: 'Informe horas inteiras sem limite e minutos entre 0 e 59. Exemplo: 20 horas e 30 minutos.', ephemeral: true });
+    }
+    metricUploads.set(i.user.id, { name: i.fields.getTextInputValue('name'), cityId: i.fields.getTextInputValue('city'), minutes: totalMinutes, channel: i.channelId, expires: Date.now() + 180_000 });
+    await i.reply({ content: 'Agora envie a captura de tela como imagem neste canal dentro de **3 minutos**. A métrica será encaminhada ao canal de aprovação.', ephemeral: true });
+    setTimeout(() => { if ((metricUploads.get(i.user.id)?.expires ?? 0) <= Date.now()) metricUploads.delete(i.user.id); }, 180_000);
+    return;
   }
   if (i.customId === 'absence:submit') {
     const [d, m, y] = i.fields.getTextInputValue('return').split('/').map(Number); const expectedReturn = new Date(y!, m! - 1, d!); if (expectedReturn < new Date() || expectedReturn.getDate() !== d) return i.reply({ content: 'Informe uma data futura no formato DD/MM/AAAA.', ephemeral: true });
@@ -203,7 +176,6 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
   }
   if (i.customId.startsWith('form:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const userId = i.customId.split(':').at(-1)!, reason = i.fields.getTextInputValue('reason');
-    if (botOnlyMode) { const pending = demoApplications.get(userId); if (!pending) return i.reply({ content: 'Formulário demonstrativo já analisado.', ephemeral: true }); await i.deferReply({ ephemeral: true }); await sendDM(client, userId, '❌ FORMULÁRIO NÃO APROVADO', `Motivo: ${reason}`); if (i.channel?.isTextBased() && !i.channel.isDMBased()) { const message = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await message?.edit({ embeds: [embed('❌ FORMULÁRIO NEGADO', `<@${userId}>\nMotivo: ${reason}`)], components: [] }); } demoApplications.delete(userId); return i.editReply('Candidato notificado por DM.'); }
     const pending = await prisma.application.findFirst({ where: { guildId, applicantId: userId, status: 'PENDING' }, orderBy: { submittedAt: 'desc' } }); if (!pending) return i.reply({ content: 'Formulário já analisado.', ephemeral: true }); const done = await decideApplication(guildId, userId, i.user.id, false, reason); await sendDM(client, userId, '❌ FORMULÁRIO NÃO APROVADO', `Motivo: ${reason}`); await i.reply({ content: 'Candidato notificado por DM.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const message = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await message?.edit({ embeds: [embed('❌ FORMULÁRIO NEGADO', `<@${userId}>\nMotivo: ${reason}`)], components: [] }); } return audit(guildId, 'application.rejected', i.user.id, done.id);
   }
   if (i.customId.startsWith('metric:reject:')) {
@@ -229,7 +201,7 @@ async function handleConfig(client: Client, i: ChatInputCommandInteraction) {
 
 export function registerInteractions(client: Client) {
   client.on(Events.InteractionCreate, async interaction => {
-    try { if (interaction.isButton()) await handleButton(client, interaction); else if (interaction.isModalSubmit()) await handleModal(client, interaction); else if (interaction.isChatInputCommand() && interaction.commandName === 'config') { if (botOnlyMode) await interaction.reply({ content: 'A configuração administrativa será habilitada quando o banco estiver configurado.', ephemeral: true }); else await handleConfig(client, interaction); } }
+    try { if (interaction.isButton()) await handleButton(client, interaction); else if (interaction.isModalSubmit()) await handleModal(client, interaction); else if (interaction.isChatInputCommand() && interaction.commandName === 'config') await handleConfig(client, interaction); }
     catch (error) { console.error('Interaction error:', error); if (interaction.isRepliable()) { const text = error instanceof Error ? error.message : 'Erro inesperado.'; if (interaction.replied || interaction.deferred) await interaction.followUp({ content: text, ephemeral: true }).catch(() => undefined); else await interaction.reply({ content: text, ephemeral: true }).catch(() => undefined); } }
   });
   client.on(Events.MessageCreate, async message => {
@@ -247,8 +219,19 @@ export function registerInteractions(client: Client) {
       if (pending && message.guild && pending.channel === message.channelId) {
         if (Date.now() > pending.expires) { metricUploads.delete(message.author.id); return message.reply('Prazo de 3 minutos encerrado. Abra novamente o painel de métricas.'); }
         const image = message.attachments.find(a => a.contentType?.startsWith('image/')); if (!image) return message.reply('Anexe a captura como imagem.');
-        const streamer = await getOrCreateStreamer(message.guild.id, message.author.id, pending.name); const metric = await prisma.metricSubmission.create({ data: { streamerId: streamer.id, displayName: pending.name, cityId: pending.cityId, durationMinutes: pending.minutes, proofUrl: image.url } }); const channel = await reviewChannel(message.guild.id, 'metricReviewChannelId'); const review = await channel.send({ embeds: [embed('📊 MÉTRICA AGUARDANDO APROVAÇÃO', `<@${message.author.id}>\n**${pending.name}** • ID ${pending.cityId}\n**${Math.floor(pending.minutes / 60)}h ${pending.minutes % 60}min**`).setImage(image.url)], components: [new ActionRowBuilder<any>().addComponents(button(`metric:approve:${metric.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`metric:reject:${metric.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } }); await prisma.metricSubmission.update({ where: { id: metric.id }, data: { reviewMessageId: review.id } }); metricUploads.delete(message.author.id); return message.reply('✅ Métrica encaminhada para aprovação. Só horas aprovadas entram nos totais.');
+        const channel = await reviewChannel(message.guild.id, 'metricReviewChannelId');
+        const streamer = await getOrCreateStreamer(message.guild.id, message.author.id, pending.name);
+        const metric = await prisma.metricSubmission.create({ data: { streamerId: streamer.id, displayName: pending.name, cityId: pending.cityId, durationMinutes: pending.minutes, proofUrl: image.url } });
+        try {
+          const review = await channel.send({ embeds: [embed('📊 MÉTRICA AGUARDANDO APROVAÇÃO', `<@${message.author.id}>\n**${pending.name}** • ID ${pending.cityId}\n**${Math.floor(pending.minutes / 60)}h ${pending.minutes % 60}min**`).setImage(image.url)], components: [new ActionRowBuilder<any>().addComponents(button(`metric:approve:${metric.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`metric:reject:${metric.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
+          await prisma.metricSubmission.update({ where: { id: metric.id }, data: { reviewMessageId: review.id } });
+        } catch (error) {
+          await prisma.metricSubmission.delete({ where: { id: metric.id } }).catch(() => undefined);
+          throw error;
+        }
+        metricUploads.delete(message.author.id);
+        return message.reply('✅ Métrica encaminhada para aprovação. Só horas aprovadas entram nos totais.');
       }
-    } catch (error) { console.error('MessageCreate error:', error); }
+    } catch (error) { console.error('MessageCreate error:', error); if (message.guild) await message.reply('Não consegui encaminhar sua métrica. Confira se o banco está conectado e se o bot tem permissão para enviar mensagens no canal de aprovação. Tente novamente pelo painel.').catch(() => undefined); }
   });
 }

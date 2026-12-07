@@ -33,6 +33,4 @@ app.post('/api/v1/reviews/:id', async (req, res, next) => {
   try { const { status, reviewerId, reason } = req.body as { status?: string; reviewerId?: string; reason?: string }; if (!['APPROVED', 'REJECTED'].includes(status ?? '') || typeof reviewerId !== 'string') return res.status(400).json({ error: 'invalid_payload' }); const updated = await prisma.metricSubmission.updateMany({ where: { id: req.params.id, status: 'PENDING' }, data: { status: status as 'APPROVED' | 'REJECTED', reviewerId, reviewReason: status === 'REJECTED' ? reason : null, reviewedAt: new Date() } }); if (!updated.count) return res.status(409).json({ error: 'already_reviewed_or_missing' }); res.json({ ok: true }); } catch (error) { next(error); }
 });
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => { console.error('API error:', error); res.status(500).json({ error: 'internal_error' }); });
-export const apiServer = process.env.BOT_ONLY_MODE?.trim().toLowerCase() === 'true'
-  ? undefined
-  : app.listen(env.API_PORT, () => console.log(`API ouvindo em :${env.API_PORT}`));
+export const apiServer = app.listen(env.API_PORT, () => console.log(`API ouvindo em :${env.API_PORT}`));

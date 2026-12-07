@@ -25,10 +25,6 @@ if not exist ".env" (
 findstr /r /x "DISCORD_TOKEN=" .env >nul && goto missing_discord
 findstr /r /x "DISCORD_CLIENT_ID=" .env >nul && goto missing_discord
 
-set "BOT_ONLY_MODE=true"
-for /f "tokens=1,* delims==" %%A in ('findstr /b "BOT_ONLY_MODE=" .env') do if not "%%B"=="" set "BOT_ONLY_MODE=%%B"
-if /i "%BOT_ONLY_MODE%"=="true" goto bot_only
-
 findstr /l /c:"DISCORD_GUILD_ID=[INSERIR_ID_AQUI]" .env >nul && goto missing_guild
 findstr /l /c:"mysql://usuario:senha@" .env >nul && goto missing_database
 
@@ -56,23 +52,6 @@ echo Iniciando Estudio Streamer...
 call npm start
 goto end
 
-:bot_only
-echo MODO DE TESTE: o bot vai conectar ao Discord sem iniciar o MySQL.
-echo Painel e formulario por DM funcionam em memoria. Metricas, tickets, /config e historico precisam do MySQL.
-echo Instalando dependencias...
-call npm install
-if errorlevel 1 goto failed
-
-echo Gerando o cliente Prisma e compilando o bot...
-call npm run db:generate
-if errorlevel 1 goto failed
-call npm run build
-if errorlevel 1 goto failed
-
-echo Iniciando Estudio Streamer em modo de teste...
-call npm start
-goto end
-
 :missing_discord
 echo Preencha DISCORD_TOKEN e DISCORD_CLIENT_ID no .env.
 echo Para obter o token do bot, use Discord Developer Portal ^> sua aplicacao ^> Bot.
@@ -85,7 +64,7 @@ pause
 exit /b 1
 
 :missing_database
-echo DATABASE_URL ainda esta com o exemplo. Preencha a conexao MySQL ou use BOT_ONLY_MODE=true.
+echo DATABASE_URL ainda esta com o exemplo. Preencha a URL remota do MySQL.
 pause
 exit /b 1
 

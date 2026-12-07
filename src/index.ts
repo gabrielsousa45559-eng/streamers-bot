@@ -8,19 +8,19 @@ import { startCron } from './services/cron';
 import { seedInitialConfig } from './services/bootstrap';
 import './api/server';
 
-const botOnlyMode = process.env.BOT_ONLY_MODE?.trim().toLowerCase() === 'true';
-
-// No modo de teste, conectamos ao Discord sem ativar handlers que dependem do banco.
 registerInteractions(client);
-if (!botOnlyMode) registerLogging(client);
+registerLogging(client);
 client.once(Events.ClientReady, async ready => {
   console.log(`Estúdio Streamer online como ${ready.user.tag}`);
-  if (botOnlyMode) {
-    console.log('Modo de teste sem MySQL: painel e formulario por DM ativos; dados de teste ficam apenas em memoria.');
-    return;
+  try {
+    await prisma.$connect();
+    await seedInitialConfig();
+    startCron();
+    console.log('Banco MySQL conectado; métricas e aprovações habilitadas.');
+  } catch (error) {
+    console.error('Falha ao conectar/configurar o MySQL. O bot será encerrado para evitar fluxos que não salvam os dados:', error);
+    process.exit(1);
   }
-  await seedInitialConfig();
-  startCron();
 });
 void (async () => {
   try {
