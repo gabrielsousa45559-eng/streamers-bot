@@ -8,17 +8,45 @@ import { startCron } from './services/cron';
 import { seedInitialConfig } from './services/bootstrap';
 import './api/server';
 
+function safeDatabaseTarget() {
+  const url = new URL(env.DATABASE_URL);
+  return `${url.hostname}:${url.port || '3306'}/${decodeURIComponent(url.pathname.slice(1))}`;
+}
+
+function databaseErrorDetails(error: unknown) {
+  const queue: unknown[] = [error];
+  const visited = new Set<object>();
+  const details: string[] = [];
+  while (queue.length) {
+    const value = queue.shift();
+    if (!value || typeof value !== 'object' || visited.has(value)) continue;
+    visited.add(value);
+    const row = value as Record<string, unknown>;
+    for (const key of ['code', 'originalCode', 'state', 'message', 'originalMessage']) {
+      const item = row[key];
+      if (typeof item === 'string' || typeof item === 'number') {
+        const safe = String(item).replace(/mysql:\/\/[^\s'"`]+/gi, 'mysql://[redacted]').replace(/(password\s*[:=]\s*)[^\s,;]+/gi, '$1[redacted]');
+        details.push(`${key}=${safe}`);
+      }
+    }
+    for (const key of ['cause', 'meta', 'driverAdapterError']) if (row[key] && typeof row[key] === 'object') queue.push(row[key]);
+  }
+  return [...new Set(details)].join(' | ') || String(error);
+}
+
 registerInteractions(client);
 registerLogging(client);
 client.once(Events.ClientReady, async ready => {
   console.log(`Estúdio Streamer online como ${ready.user.tag}`);
+  console.log(`Destino MySQL configurado: ${safeDatabaseTarget()}`);
   try {
     await prisma.$connect();
     await seedInitialConfig();
     startCron();
     console.log('Banco MySQL conectado; métricas e aprovações habilitadas.');
   } catch (error) {
-    console.error('Falha ao conectar/configurar o MySQL. O bot será encerrado para evitar fluxos que não salvam os dados:', error);
+    console.error(`Falha ao conectar/configurar o MySQL: ${databaseErrorDetails(error)}`);
+    console.error('O bot será encerrado para evitar fluxos que não salvam os dados.');
     process.exit(1);
   }
 });
