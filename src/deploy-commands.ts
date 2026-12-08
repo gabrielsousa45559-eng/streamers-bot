@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { REST, Routes, SlashCommandBuilder, ChannelType } from 'discord.js';
-import { publicPanelKinds } from './panels/publish';
+import { publicPanelKinds } from './panels/content';
 
 const labels: Record<(typeof publicPanelKinds)[number], string> = {
   REQUIREMENTS: 'Requisitos', BENEFITS: 'Benefícios', RULES: 'Regras e Metas', VOUCHER_RULES: 'Regras de Voucher',

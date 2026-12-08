@@ -1,5 +1,5 @@
 import { AuditLogEvent, Client, Events } from 'discord.js';
-import { prisma } from '../db';
+import { orm } from '../db';
 import { embed } from '../lib/ui';
 
 export function registerLogging(client: Client) {
@@ -24,12 +24,12 @@ export function registerLogging(client: Client) {
 }
 
 async function write(guildId: string, action: string, actorId: string | null, subjectId?: string, details?: object) {
-  await prisma.auditLog.create({ data: { guildId, action, actorId, subjectId, details } });
+  await orm.AuditLog.create({ guildId, action, actorId, subjectId, details: details as never });
   await send(guildId, 'botLogChannelId', embed('📋 AÇÃO DO BOT', `${action}${subjectId ? ` • <@${subjectId}>` : ''}`));
 }
 async function send(guildId: string, setting: string, message: ReturnType<typeof embed>) {
-  const config = (await prisma.guildConfig.findUnique({ where: { guildId } }))?.values as Record<string, unknown> | undefined;
+  const config = (await orm.GuildConfig.where({ guildId }).first())?.values as Record<string, unknown> | undefined;
   const id = config?.[setting]; if (typeof id !== 'string') return;
-  const { client } = await import('../bot/client'); const channel = await client.channels.fetch(id).catch(() => null);
+  const { client } = await import('../bot/client.js'); const channel = await client.channels.fetch(id).catch(() => null);
   if (channel?.isTextBased() && !channel.isDMBased()) await channel.send({ embeds: [message] }).catch(() => undefined);
 }

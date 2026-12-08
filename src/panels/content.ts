@@ -1,3 +1,6 @@
+export const publicPanelKinds = ['REQUIREMENTS', 'BENEFITS', 'RULES', 'VOUCHER_RULES', 'APPLICATION', 'LIVE', 'METRICS', 'ABSENCE', 'CAM_REQUEST', 'DV_REQUEST', 'BONUS_REQUEST', 'TICKETS', 'RANKING'] as const;
+export type PublicPanelKind = typeof publicPanelKinds[number];
+
 export const panelCopy = {
   REQUIREMENTS: `📽️ **PROGRAMA DE VOUCHERS — CRIADORES DISTRITO RP**
 
