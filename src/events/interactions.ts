@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { dbPayload, dbResult, supabase } from '../db';
 import { env } from '../config';
-import { button, embed, validHttpUrl } from '../lib/ui';
+import { button, embed, linkButton, validHttpUrl } from '../lib/ui';
 import { finishLive, getOrCreateStreamer, leaderboard, openLive, periodMinutes } from '../services/streamers';
 import { applyConfiguredStreamerRole, decideApplication, decideMetric, type StreamerLevel } from '../services/review';
 import { setConfig, setGoals, setPanelText } from '../services/panels';
@@ -156,10 +156,28 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
   if (!i.guildId || !i.guild) return i.reply({ content: 'Este fluxo precisa ser aberto no servidor.', ephemeral: true }); const guildId = i.guildId;
   if (i.customId === 'live:submit') {
     const link = validHttpUrl(i.fields.getTextInputValue('link')); if (!link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
+    await i.deferReply({ ephemeral: true });
+    const settings = await config(guildId);
+    // O ID indicado no .env é o destino padrão solicitado; /config canal segue como fallback.
+    const target = process.env.CHANNEL_LIVE_ANNOUNCEMENTS_ID?.trim() || (typeof settings.liveAnnouncementsChannelId === 'string' ? settings.liveAnnouncementsChannelId : '');
+    if (!target) return i.editReply('Live não registrada: configure o canal de anúncios Estou On pelo ID 1579548716472475851 ou use /config canal.');
+    const channel = await client.channels.fetch(target).catch(() => null);
+    if (!channel?.isTextBased() || channel.isDMBased()) return i.editReply(`Live não registrada: o canal de anúncios ${target} não foi encontrado ou não é um canal de texto acessível pelo bot.`);
     const result = await openLive(guildId, i.user.id, i.fields.getTextInputValue('name'), i.fields.getTextInputValue('city'), i.fields.getTextInputValue('title'), link);
-    const target = (await config(guildId)).liveAnnouncementsChannelId;
-    if (typeof target === 'string') { const channel = await client.channels.fetch(target).catch(() => null); if (channel?.isTextBased() && !channel.isDMBased()) { const msg = await channel.send({ embeds: [new EmbedBuilder().setColor(0xf00045).setTitle('🔴 AO VIVO AGORA').setDescription(`🟣 **${result.live.title}**\n\n<@${i.user.id}> está transmitindo!\n**Streamer:** ${result.streamer.displayName}\n**ID:** ${result.streamer.cityId}\n[▶ Assistir à live](${result.live.link})\n\nComeçou <t:${Math.floor(new Date(result.live.startedAt).getTime() / 1000)}:R>.`).setThumbnail(i.user.displayAvatarURL()).setFooter({ text: 'ESTÚDIO STREAMER • DISTRITO RP' })], allowedMentions: { users: [i.user.id] } }); await dbResult(supabase.from('live_sessions').update(dbPayload({ announcementChannelId: msg.channelId, announcementMessageId: msg.id })).eq('id', result.live.id)); } }
-    await i.reply({ content: '🔴 Live registrada e publicada com nome, arroba, ID e link.', ephemeral: true }); return audit(guildId, 'live.started', i.user.id, result.live.id);
+    try {
+      const message = await channel.send({
+        embeds: [new EmbedBuilder().setColor(0xf00045).setTitle('🔴 AO VIVO AGORA').setDescription(`🟣 **${result.live.title}**\n\n<@${i.user.id}> está transmitindo!\n**Streamer:** ${result.streamer.displayName}\n**ID:** ${result.streamer.cityId}\n\nComeçou <t:${Math.floor(new Date(result.live.startedAt).getTime() / 1000)}:R>.`).setThumbnail(i.user.displayAvatarURL()).setFooter({ text: 'ESTÚDIO STREAMER • DISTRITO RP' })],
+        components: [new ActionRowBuilder<any>().addComponents(linkButton(result.live.link, 'Abrir transmissão', '▶️'))],
+        allowedMentions: { users: [i.user.id] },
+      });
+      await dbResult(supabase.from('live_sessions').update(dbPayload({ announcementChannelId: message.channelId, announcementMessageId: message.id })).eq('id', result.live.id));
+    } catch (error) {
+      console.error(`Falha ao publicar a live ${result.live.id} no canal ${target}:`, error);
+      await audit(guildId, 'live.discord_announcement_failed', i.user.id, result.live.id, { channelId: target });
+      return i.editReply('A live foi registrada no site, mas o bot não conseguiu publicar no Discord. Confira as permissões de enviar mensagens e embeds no canal de anúncios.');
+    }
+    await audit(guildId, 'live.started', i.user.id, result.live.id);
+    return i.editReply(`🔴 Live registrada no site e anunciada em <#${target}> com o botão **Abrir transmissão**.`);
   }
   if (i.customId === 'metric:submit') {
     const hours = Number(i.fields.getTextInputValue('hours'));
