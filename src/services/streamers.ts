@@ -1,38 +1,42 @@
-import { prisma } from '../db';
+import { dbPayload, dbResult, supabase } from '../db';
 
 export async function getOrCreateStreamer(guildId: string, discordId: string, displayName?: string) {
-  return prisma.streamer.upsert({ where: { guildId_discordId: { guildId, discordId } },
-    create: { guildId, discordId, displayName }, update: displayName ? { displayName } : {} });
+  const values = { guildId, discordId, ...(displayName ? { displayName } : {}) };
+  return dbResult<any>(supabase.from('streamers').upsert(dbPayload(values), { onConflict: 'guild_id,discord_id' }).select('*').single());
 }
 
 export async function openLive(guildId: string, discordId: string, displayName: string, cityId: string, title: string, link: string) {
   const streamer = await getOrCreateStreamer(guildId, discordId, displayName);
-  const existing = await prisma.liveSession.findFirst({ where: { streamerId: streamer.id, endedAt: null } });
-  if (existing) throw new Error('Você já tem uma live ativa. Encerre a live atual antes de abrir outra.');
-  const [, live] = await prisma.$transaction([
-    prisma.streamer.update({ where: { id: streamer.id }, data: { cityId } }),
-    prisma.liveSession.create({ data: { streamerId: streamer.id, title, link } }),
-  ]);
-  return { streamer, live };
+  const existing = await dbResult<any[]>(supabase.from('live_sessions').select('*').eq('streamer_id', streamer.id).is('ended_at', null).limit(1));
+  if (existing.length) throw new Error('Você já tem uma live ativa. Encerre a live atual antes de abrir outra.');
+  await dbResult(supabase.from('streamers').update({ city_id: cityId }).eq('id', streamer.id));
+  const live = await dbResult<any>(supabase.from('live_sessions').insert(dbPayload({ streamerId: streamer.id, title, link })).select('*').single());
+  return { streamer: { ...streamer, cityId }, live };
 }
 
 export async function finishLive(guildId: string, discordId: string) {
-  const streamer = await prisma.streamer.findUnique({ where: { guildId_discordId: { guildId, discordId } } });
+  const streamer = await dbResult<any>(supabase.from('streamers').select('*').eq('guild_id', guildId).eq('discord_id', discordId).maybeSingle());
   if (!streamer) throw new Error('Não encontrei seu perfil de streamer.');
-  const live = await prisma.liveSession.findFirst({ where: { streamerId: streamer.id, endedAt: null }, orderBy: { startedAt: 'desc' } });
+  const live = await dbResult<any>(supabase.from('live_sessions').select('*').eq('streamer_id', streamer.id).is('ended_at', null).order('started_at', { ascending: false }).limit(1).maybeSingle());
   if (!live) throw new Error('Você não tem live ativa para encerrar.');
   const endedAt = new Date();
-  const durationMinutes = Math.max(1, Math.round((endedAt.getTime() - live.startedAt.getTime()) / 60_000));
-  return prisma.liveSession.update({ where: { id: live.id }, data: { endedAt, durationMinutes } });
+  const durationMinutes = Math.max(1, Math.round((endedAt.getTime() - new Date(live.startedAt).getTime()) / 60_000));
+  return dbResult<any>(supabase.from('live_sessions').update(dbPayload({ endedAt, durationMinutes })).eq('id', live.id).select('*').single());
 }
 
 export async function periodMinutes(streamerId: string, from: Date, until: Date) {
-  const result = await prisma.metricSubmission.aggregate({ where: { streamerId, status: 'APPROVED', submittedAt: { gte: from, lt: until } }, _sum: { durationMinutes: true } });
-  return result._sum.durationMinutes ?? 0;
+  const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('duration_minutes').eq('streamer_id', streamerId).eq('status', 'APPROVED').gte('submitted_at', from.toISOString()).lt('submitted_at', until.toISOString()));
+  return rows.reduce((sum, row) => sum + row.durationMinutes, 0);
 }
 
-export async function leaderboard(from: Date, until: Date) {
-  const grouped = await prisma.metricSubmission.groupBy({ by: ['streamerId'], where: { status: 'APPROVED', submittedAt: { gte: from, lt: until } }, _sum: { durationMinutes: true }, orderBy: { _sum: { durationMinutes: 'desc' } }, take: 10 });
-  const profiles = await prisma.streamer.findMany({ where: { id: { in: grouped.map(item => item.streamerId) } } });
-  return grouped.map(item => ({ streamer: profiles.find(profile => profile.id === item.streamerId)!, minutes: item._sum.durationMinutes ?? 0 }));
+export async function leaderboard(from: Date, until: Date, guildId?: string) {
+  let query = supabase.from('metric_submissions').select('streamer_id,duration_minutes,streamers!inner(id,guild_id,discord_id,display_name)').eq('status', 'APPROVED').gte('submitted_at', from.toISOString()).lt('submitted_at', until.toISOString());
+  if (guildId) query = query.eq('streamer.guild_id', guildId);
+  const rows = await dbResult<any[]>(query);
+  const grouped = new Map<string, { streamer: any; minutes: number }>();
+  for (const row of rows) {
+    const previous = grouped.get(row.streamerId);
+    grouped.set(row.streamerId, { streamer: row.streamers, minutes: (previous?.minutes ?? 0) + row.durationMinutes });
+  }
+  return [...grouped.values()].sort((a, b) => b.minutes - a.minutes).slice(0, 10);
 }

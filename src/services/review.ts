@@ -1,34 +1,33 @@
 import { GuildMember } from 'discord.js';
-import { prisma } from '../db';
+import { dbPayload, dbResult, supabase } from '../db';
 
 export type StreamerLevel = 'LEVEL_1' | 'LEVEL_2' | 'LEVEL_3' | 'LEVEL_4';
 
 export async function decideApplication(guildId: string, applicantId: string, reviewerId: string, approve: boolean, reason?: string, level?: StreamerLevel) {
-  return prisma.$transaction(async tx => {
-    const application = await tx.application.findFirst({ where: { guildId, applicantId, status: 'PENDING' }, orderBy: { submittedAt: 'desc' } });
-    if (!application) throw new Error('Não há formulário pendente desta pessoa.');
-    const updated = await tx.application.update({ where: { id: application.id }, data: { status: approve ? 'APPROVED' : 'REJECTED', reviewerId, reviewReason: approve ? null : reason, reviewedAt: new Date() } });
-    if (approve) {
-      if (!level) throw new Error('Escolha o nível do streamer antes de aprovar.');
-      const answers = Array.isArray(application.answers) ? application.answers : [];
-      const displayName = typeof answers[0] === 'string' ? answers[0].slice(0, 80) : undefined;
-      const cityId = typeof answers[5] === 'string' ? answers[5].slice(0, 80) : undefined;
-      await tx.streamer.upsert({ where: { guildId_discordId: { guildId, discordId: applicantId } }, create: { guildId, discordId: applicantId, displayName, cityId, level, active: true, approvedAt: new Date() }, update: { displayName, cityId, level, active: true, approvedAt: new Date() } });
-    }
-    return updated;
-  });
+  const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', guildId).eq('applicant_id', applicantId).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle());
+  if (!pending) throw new Error('Não há formulário pendente desta pessoa.');
+  if (approve && !level) throw new Error('Escolha o nível do streamer antes de aprovar.');
+  const updated = await dbResult<any>(supabase.from('applications').update(dbPayload({ status: approve ? 'APPROVED' : 'REJECTED', reviewerId, reviewReason: approve ? null : reason, reviewedAt: new Date() })).eq('id', pending.id).eq('status', 'PENDING').select('*').maybeSingle());
+  if (!updated) throw new Error('Este formulário já foi analisado.');
+  if (approve) {
+    const answers = Array.isArray(pending.answers) ? pending.answers : [];
+    const displayName = typeof answers[0] === 'string' ? answers[0].slice(0, 80) : undefined;
+    const cityId = typeof answers[5] === 'string' ? answers[5].slice(0, 80) : undefined;
+    await dbResult(supabase.from('streamers').upsert(dbPayload({ guildId, discordId: applicantId, displayName, cityId, level, active: true, approvedAt: new Date() }), { onConflict: 'guild_id,discord_id' }).select('*').single());
+  }
+  return updated;
 }
 
 export async function decideMetric(messageId: string, reviewerId: string, approve: boolean, reason?: string) {
-  return prisma.$transaction(async tx => {
-    const item = await tx.metricSubmission.findFirst({ where: { id: messageId, status: 'PENDING' }, include: { streamer: true } });
-    if (!item) throw new Error('Esta métrica já foi analisada ou não está disponível.');
-    return tx.metricSubmission.update({ where: { id: item.id }, data: { status: approve ? 'APPROVED' : 'REJECTED', reviewerId, reviewReason: approve ? null : reason, reviewedAt: new Date() }, include: { streamer: true } });
-  });
+  const pending = await dbResult<any>(supabase.from('metric_submissions').select('*,streamer:streamers(*)').eq('id', messageId).eq('status', 'PENDING').maybeSingle());
+  if (!pending) throw new Error('Esta métrica já foi analisada ou não está disponível.');
+  const updated = await dbResult<any>(supabase.from('metric_submissions').update(dbPayload({ status: approve ? 'APPROVED' : 'REJECTED', reviewerId, reviewReason: approve ? null : reason, reviewedAt: new Date() })).eq('id', messageId).eq('status', 'PENDING').select('*,streamer:streamers(*)').maybeSingle());
+  if (!updated) throw new Error('Esta métrica já foi analisada.');
+  return updated;
 }
 
 export async function applyConfiguredStreamerRole(member: GuildMember, level: StreamerLevel, displayName: string) {
-  const config = await prisma.guildConfig.findUnique({ where: { guildId: member.guild.id } });
+  const config = await dbResult<any>(supabase.from('guild_configs').select('*').eq('guild_id', member.guild.id).maybeSingle());
   const values = (config?.values ?? {}) as Record<string, unknown>;
   const roleKey: Record<StreamerLevel, string> = {
     LEVEL_1: 'streamerLevel1RoleId', LEVEL_2: 'streamerLevel2RoleId',
@@ -42,6 +41,5 @@ export async function applyConfiguredStreamerRole(member: GuildMember, level: St
   if (toRemove.length) await member.roles.remove(toRemove, 'Atualização do nível de streamer');
   await member.roles.add(chosen, 'Formulário de streamer aprovado');
   const levelNumber = level.slice(-1);
-  const nickname = `STREAMER ${levelNumber} | ${displayName}`.slice(0, 32);
-  await member.setNickname(nickname, 'Formulário de streamer aprovado');
+  await member.setNickname(`STREAMER ${levelNumber} | ${displayName}`.slice(0, 32), 'Formulário de streamer aprovado');
 }

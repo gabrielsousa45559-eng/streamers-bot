@@ -1,7 +1,7 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, ComponentType, MessageFlags } from 'discord.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { prisma } from '../db';
+import { dbPayload, dbResult, supabase } from '../db';
 import { brand } from '../config';
 import { panelCopy, panelTitles } from './content';
 import { button, imageFile, linkButton, row } from '../lib/ui';
@@ -32,7 +32,7 @@ const panelNavigation: Partial<Record<PublicPanelKind, Array<[PublicPanelKind, s
 };
 
 async function panelControls(guildId: string, kind: PublicPanelKind) {
-  const saved = await prisma.guildConfig.findUnique({ where: { guildId }, select: { values: true } });
+  const saved = await dbResult<any>(supabase.from('guild_configs').select('values').eq('guild_id', guildId).maybeSingle());
   const savedChannels = ((saved?.values as Record<string, unknown> | undefined)?.panelChannels ?? {}) as Record<string, string>;
   const actions: ButtonBuilder[] = [];
   switch (kind) {
@@ -65,7 +65,7 @@ function fallbackBody(kind: PublicPanelKind): string {
     REQUIREMENTS: '', BENEFITS: '', RULES: '', VOUCHER_RULES: '',
     APPLICATION: '✨ **Sua próxima história na Distrito começa aqui.**\n\nConte pra gente quem você é como criador, mostre seu perfil e aguarde a avaliação da equipe. O formulário é respondido no privado do Discord.\n\nAntes de começar, consulte os botões de **Requisitos**, **Benefícios**, **Regras & Metas** e **Voucher** logo abaixo.',
     LIVE: 'Clique em **Estou On** para informar seu nome, ID na cidade e link da live. A divulgação será publicada neste canal com seu arroba. Use **Encerrar Live** ao terminar.',
-    METRICS: 'Informe nome, ID e duração. Depois do formulário, envie uma captura de tela completa em até **3 minutos**. Só horas aprovadas entram nas metas e no ranking.',
+    METRICS: 'Informe seu nome, ID e duração em horas e minutos. Anexe o print da transmissão no formulário. A imagem e os dados seguem para aprovação; só horas aprovadas entram nas metas e no ranking.',
     ABSENCE: 'Avise o motivo e a previsão de retorno. O período registrado será considerado ao acompanhar suas metas.',
     CAM_REQUEST: 'Use este painel para solicitar acesso a Cam. A equipe analisa o pedido e envia a decisão por mensagem privada.',
     DV_REQUEST: 'Use este painel para solicitar DV. A equipe analisa o pedido e envia a decisão por mensagem privada.',
@@ -95,7 +95,7 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
   const channel = await client.channels.fetch(channelId);
   if (!channel || channel.type !== ChannelType.GuildText) throw new Error('Escolha um canal de texto deste servidor.');
   if (channel.guildId !== guildId) throw new Error('O canal escolhido pertence a outro servidor.');
-  const saved = await prisma.panelContent.findUnique({ where: { guildId_kind: { guildId, kind } } });
+  const saved = await dbResult<any>(supabase.from('panel_contents').select('*').eq('guild_id', guildId).eq('kind', kind).maybeSingle());
   const image = panelImage(kind);
   const files: AttachmentBuilder[] = [];
   const imageUrl = image ? `attachment://${image.name}` : saved?.imageUrl;
@@ -125,6 +125,7 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
     message.flags.has(MessageFlags.IsComponentsV2) && JSON.stringify(message.components).includes(title)
   ));
   const message = old ? await old.edit(payload) : await channel.send(payload);
-  await prisma.panelContent.upsert({ where: { guildId_kind: { guildId, kind } }, create: { guildId, kind, title: saved?.title ?? panelTitles[kind], body: saved?.body ?? fallbackBody(kind), channelId, messageId: message.id, imageUrl: saved?.imageUrl }, update: { channelId, messageId: message.id } });
+  const persisted = saved ? { channelId, messageId: message.id } : { guildId, kind, title: panelTitles[kind], body: fallbackBody(kind), channelId, messageId: message.id };
+  await dbResult(supabase.from('panel_contents').upsert(dbPayload(persisted), { onConflict: 'guild_id,kind' }).select('*').single());
   return message;
 }

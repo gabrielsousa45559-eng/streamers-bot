@@ -26,22 +26,11 @@ findstr /r /x "DISCORD_TOKEN=" .env >nul && goto missing_discord
 findstr /r /x "DISCORD_CLIENT_ID=" .env >nul && goto missing_discord
 
 findstr /l /c:"DISCORD_GUILD_ID=[INSERIR_ID_AQUI]" .env >nul && goto missing_guild
-findstr /l /c:"mysql://usuario:senha@" .env >nul && goto missing_database
+findstr /l /c:"SUPABASE_URL=https://seu-projeto.supabase.co" .env >nul && goto missing_database
+findstr /l /c:"SUPABASE_SERVICE_ROLE_KEY=INSERIR_CHAVE_SERVICE_ROLE" .env >nul && goto missing_database
 
 echo Instalando dependencias...
 call npm install
-if errorlevel 1 goto failed
-
-echo Gerando o cliente Prisma...
-call npm run db:generate
-if errorlevel 1 goto failed
-
-echo Criando/atualizando as tabelas MySQL...
-call npm run db:push
-if errorlevel 1 goto failed
-
-echo Compilando o bot...
-call npm run build
 if errorlevel 1 goto failed
 
 echo Publicando o comando administrativo /config...
@@ -64,7 +53,7 @@ pause
 exit /b 1
 
 :missing_database
-echo DATABASE_URL ainda esta com o exemplo. Preencha a URL remota do MySQL.
+echo Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no arquivo .env.
 pause
 exit /b 1
 

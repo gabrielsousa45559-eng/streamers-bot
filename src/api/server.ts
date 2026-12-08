@@ -1,6 +1,6 @@
 import express from 'express';
 import { timingSafeEqual } from 'node:crypto';
-import { prisma } from '../db';
+import { dbPayload, dbResult, supabase } from '../db';
 import { env } from '../config';
 
 const app = express(); app.disable('x-powered-by'); app.use(express.json({ limit: '1mb' }));
@@ -12,25 +12,72 @@ function authorized(req: express.Request, res: express.Response, next: express.N
 }
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 app.use('/api/v1', authorized);
+
 app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
-  try { const streamer = await prisma.streamer.findUnique({ where: { guildId_discordId: { guildId: req.query.guildId as string, discordId: req.params.discordId } }, include: { lives: { where: { endedAt: null }, take: 1 }, absences: { where: { status: 'ACTIVE' }, take: 1 } } }); if (!streamer) return res.status(404).json({ error: 'not_found' }); res.json(streamer); } catch (error) { next(error); }
+  try {
+    const guildId = String(req.query.guildId ?? '');
+    const streamer = await dbResult<any>(supabase.from('streamers').select('*,lives:live_sessions(*),absences(*)').eq('guild_id', guildId).eq('discord_id', req.params.discordId).maybeSingle());
+    if (!streamer) return res.status(404).json({ error: 'not_found' });
+    streamer.lives = (streamer.lives ?? []).filter((row: any) => !row.endedAt).slice(0, 1);
+    streamer.absences = (streamer.absences ?? []).filter((row: any) => row.status === 'ACTIVE').slice(0, 1);
+    res.json(streamer);
+  } catch (error) { next(error); }
 });
+
 app.get('/api/v1/live', async (req, res, next) => {
-  try { const lives = await prisma.liveSession.findMany({ where: { endedAt: null, streamer: { guildId: req.query.guildId as string } }, include: { streamer: true }, orderBy: { startedAt: 'desc' } }); res.json(lives); } catch (error) { next(error); }
+  try { res.json(await dbResult(supabase.from('live_sessions').select('*,streamer:streamers!inner(*)').is('ended_at', null).eq('streamer.guild_id', String(req.query.guildId ?? '')).order('started_at', { ascending: false }))); } catch (error) { next(error); }
 });
+
 app.get('/api/v1/metrics', async (req, res, next) => {
-  try { const rows = await prisma.metricSubmission.findMany({ where: { status: req.query.status === 'pending' ? 'PENDING' : 'APPROVED', streamer: { guildId: req.query.guildId as string }, ...(req.query.from || req.query.to ? { submittedAt: { ...(req.query.from ? { gte: new Date(req.query.from as string) } : {}), ...(req.query.to ? { lt: new Date(req.query.to as string) } : {}) } } : {}) }, include: { streamer: true }, orderBy: { submittedAt: 'desc' }, take: 500 }); res.json(rows); } catch (error) { next(error); }
+  try {
+    let query = supabase.from('metric_submissions').select('*,streamer:streamers!inner(*)').eq('status', req.query.status === 'pending' ? 'PENDING' : 'APPROVED').eq('streamer.guild_id', String(req.query.guildId ?? '')).order('submitted_at', { ascending: false }).limit(500);
+    if (req.query.from) query = query.gte('submitted_at', String(req.query.from));
+    if (req.query.to) query = query.lt('submitted_at', String(req.query.to));
+    res.json(await dbResult(query));
+  } catch (error) { next(error); }
 });
+
 app.get('/api/v1/rankings', async (req, res, next) => {
-  try { const from = req.query.from ? new Date(req.query.from as string) : new Date(new Date().getFullYear(), new Date().getMonth(), 1); const to = req.query.to ? new Date(req.query.to as string) : new Date(); const rows = await prisma.metricSubmission.groupBy({ by: ['streamerId'], where: { status: 'APPROVED', submittedAt: { gte: from, lt: to }, streamer: { guildId: req.query.guildId as string } }, _sum: { durationMinutes: true }, orderBy: { _sum: { durationMinutes: 'desc' } }, take: 10 }); const streamers = await prisma.streamer.findMany({ where: { id: { in: rows.map(row => row.streamerId) } } }); res.json(rows.map((row, index) => ({ rank: index + 1, streamer: streamers.find(item => item.id === row.streamerId), approvedMinutes: row._sum.durationMinutes ?? 0 }))); } catch (error) { next(error); }
+  try {
+    const from = String(req.query.from ?? new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString());
+    const to = String(req.query.to ?? new Date().toISOString());
+    const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,duration_minutes,streamer:streamers!inner(*)').eq('status', 'APPROVED').eq('streamer.guild_id', String(req.query.guildId ?? '')).gte('submitted_at', from).lt('submitted_at', to));
+    const grouped = new Map<string, { streamer: any; approvedMinutes: number }>();
+    for (const row of rows) { const old = grouped.get(row.streamerId); grouped.set(row.streamerId, { streamer: row.streamer, approvedMinutes: (old?.approvedMinutes ?? 0) + row.durationMinutes }); }
+    res.json([...grouped.values()].sort((a, b) => b.approvedMinutes - a.approvedMinutes).slice(0, 10).map((row, index) => ({ rank: index + 1, ...row })));
+  } catch (error) { next(error); }
 });
-app.get('/api/v1/absences', async (req, res, next) => { try { const rows = await prisma.absence.findMany({ where: { status: 'ACTIVE', streamer: { guildId: req.query.guildId as string } }, include: { streamer: true } }); res.json(rows); } catch (error) { next(error); } });
-app.get('/api/v1/vouchers', async (req, res, next) => { try { const rows = await prisma.voucher.findMany({ where: { streamer: { guildId: req.query.guildId as string }, ...(req.query.cycle ? { cycle: req.query.cycle as string } : {}) }, include: { streamer: true }, orderBy: { createdAt: 'desc' }, take: 500 }); res.json(rows); } catch (error) { next(error); } });
+
+app.get('/api/v1/absences', async (req, res, next) => { try { res.json(await dbResult(supabase.from('absences').select('*,streamer:streamers!inner(*)').eq('status', 'ACTIVE').eq('streamer.guild_id', String(req.query.guildId ?? '')))); } catch (error) { next(error); } });
+app.get('/api/v1/vouchers', async (req, res, next) => {
+  try { let query = supabase.from('vouchers').select('*,streamer:streamers!inner(*)').eq('streamer.guild_id', String(req.query.guildId ?? '')).order('created_at', { ascending: false }).limit(500); if (req.query.cycle) query = query.eq('cycle', String(req.query.cycle)); res.json(await dbResult(query)); } catch (error) { next(error); }
+});
+
 app.get('/api/v1/reports', async (req, res, next) => {
-  try { const guildId = req.query.guildId as string; const from = req.query.from ? new Date(req.query.from as string) : new Date(new Date().getFullYear(), new Date().getMonth(), 1); const to = req.query.to ? new Date(req.query.to as string) : new Date(); const [streamers, metrics, applications, requests, absences] = await Promise.all([prisma.streamer.count({ where: { guildId } }), prisma.metricSubmission.groupBy({ by: ['status'], where: { streamer: { guildId }, submittedAt: { gte: from, lt: to } }, _count: true, _sum: { durationMinutes: true } }), prisma.application.groupBy({ by: ['status'], where: { guildId, createdAt: { gte: from, lt: to } }, _count: true }), prisma.staffRequest.groupBy({ by: ['status'], where: { streamer: { guildId }, createdAt: { gte: from, lt: to } }, _count: true }), prisma.absence.count({ where: { streamer: { guildId }, createdAt: { gte: from, lt: to } } })]); res.json({ from, to, streamers, metrics, applications, requests, absences }); } catch (error) { next(error); }
+  try {
+    const guildId = String(req.query.guildId ?? '');
+    const from = String(req.query.from ?? new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString());
+    const to = String(req.query.to ?? new Date().toISOString());
+    const [streamers, metrics, applications, requests, absences] = await Promise.all([
+      dbResult<any[]>(supabase.from('streamers').select('id').eq('guild_id', guildId)),
+      dbResult<any[]>(supabase.from('metric_submissions').select('status,duration_minutes,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).gte('submitted_at', from).lt('submitted_at', to)),
+      dbResult<any[]>(supabase.from('applications').select('status').eq('guild_id', guildId).gte('created_at', from).lt('created_at', to)),
+      dbResult<any[]>(supabase.from('staff_requests').select('status,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).gte('created_at', from).lt('created_at', to)),
+      dbResult<any[]>(supabase.from('absences').select('id,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).gte('created_at', from).lt('created_at', to)),
+    ]);
+    const counts = (rows: any[], key = 'status') => Object.entries(rows.reduce((out, row) => { const status = row[key] as string; out[status] = (out[status] ?? 0) + 1; return out; }, {} as Record<string, number>)).map(([status, count]) => ({ status, _count: count }));
+    res.json({ from, to, streamers: streamers.length, metrics: counts(metrics).map((item: any) => ({ ...item, _sum: { durationMinutes: metrics.filter((row: any) => row.status === item.status).reduce((sum: number, row: any) => sum + row.durationMinutes, 0) } })), applications: counts(applications), requests: counts(requests), absences: absences.length });
+  } catch (error) { next(error); }
 });
+
 app.post('/api/v1/reviews/:id', async (req, res, next) => {
-  try { const { status, reviewerId, reason } = req.body as { status?: string; reviewerId?: string; reason?: string }; if (!['APPROVED', 'REJECTED'].includes(status ?? '') || typeof reviewerId !== 'string') return res.status(400).json({ error: 'invalid_payload' }); const updated = await prisma.metricSubmission.updateMany({ where: { id: req.params.id, status: 'PENDING' }, data: { status: status as 'APPROVED' | 'REJECTED', reviewerId, reviewReason: status === 'REJECTED' ? reason : null, reviewedAt: new Date() } }); if (!updated.count) return res.status(409).json({ error: 'already_reviewed_or_missing' }); res.json({ ok: true }); } catch (error) { next(error); }
+  try {
+    const { status, reviewerId, reason } = req.body as { status?: string; reviewerId?: string; reason?: string };
+    if (!['APPROVED', 'REJECTED'].includes(status ?? '') || typeof reviewerId !== 'string') return res.status(400).json({ error: 'invalid_payload' });
+    const updated = await dbResult<any>(supabase.from('metric_submissions').update(dbPayload({ status, reviewerId, reviewReason: status === 'REJECTED' ? reason : null, reviewedAt: new Date() })).eq('id', req.params.id).eq('status', 'PENDING').select('id').maybeSingle());
+    if (!updated) return res.status(409).json({ error: 'already_reviewed_or_missing' });
+    res.json({ ok: true });
+  } catch (error) { next(error); }
 });
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => { console.error('API error:', error); res.status(500).json({ error: 'internal_error' }); });
 export const apiServer = app.listen(env.API_PORT, () => console.log(`API ouvindo em :${env.API_PORT}`));
