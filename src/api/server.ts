@@ -17,12 +17,13 @@ app.use('/api/v1', authorized);
 // O site consulta os cargos no servidor via bot, sem depender de um token OAuth expirável.
 app.get('/api/v1/members/:discordId/roles', async (req, res, next) => {
   try {
-    const guildId = String(req.query.guildId ?? '');
+    const guildId = String(req.query.guildId ?? '').trim();
+    const discordId = String(req.params.discordId ?? '').trim();
     if (!/^\d{1,32}$/.test(guildId)) return res.status(400).json({ error: 'invalid_guild_id' });
-    if (!/^\d{1,32}$/.test(req.params.discordId)) return res.status(400).json({ error: 'invalid_discord_user_id' });
+    if (!/^\d{1,32}$/.test(discordId)) return res.status(400).json({ error: 'invalid_discord_user_id' });
     if (!client.isReady()) return res.status(503).json({ error: 'discord_bot_not_ready' });
     const guild = await client.guilds.fetch(guildId);
-    const member = await guild.members.fetch(req.params.discordId);
+    const member = await guild.members.fetch(discordId);
     res.json({ roleIds: [...member.roles.cache.keys()] });
   } catch (error) { next(error); }
 });
