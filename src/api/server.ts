@@ -146,4 +146,4 @@ app.post('/api/v1/reviews/:id', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => { console.error('API error:', error); res.status(500).json({ error: 'internal_error' }); });
-export const apiServer = app.listen(env.API_PORT, () => console.log(`API ouvindo em :${env.API_PORT}`));
+export const apiServer = app.listen(env.API_PORT, '0.0.0.0', () => console.log(`API ouvindo em 0.0.0.0:${env.API_PORT}`));
