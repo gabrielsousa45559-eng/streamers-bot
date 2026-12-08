@@ -2,6 +2,7 @@ import express from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { dbPayload, dbResult, supabase } from '../db';
 import { env } from '../config';
+import { client } from '../bot/client';
 
 const app = express(); app.disable('x-powered-by'); app.use(express.json({ limit: '1mb' }));
 function authorized(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -16,11 +17,79 @@ app.use('/api/v1', authorized);
 app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
   try {
     const guildId = String(req.query.guildId ?? '');
-    const streamer = await dbResult<any>(supabase.from('streamers').select('*,lives:live_sessions(*),absences(*)').eq('guild_id', guildId).eq('discord_id', req.params.discordId).maybeSingle());
+    const streamer = await dbResult<any>(supabase.from('streamers').select('*').eq('guild_id', guildId).eq('discord_id', req.params.discordId).maybeSingle());
     if (!streamer) return res.status(404).json({ error: 'not_found' });
-    streamer.lives = (streamer.lives ?? []).filter((row: any) => !row.endedAt).slice(0, 1);
-    streamer.absences = (streamer.absences ?? []).filter((row: any) => row.status === 'ACTIVE').slice(0, 1);
-    res.json(streamer);
+    const now = new Date();
+    const weekStart = new Date(now); weekStart.setUTCHours(0, 0, 0, 0); weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [metrics, lives, absences, vouchers, config, weekRank, monthRank] = await Promise.all([
+      dbResult<any[]>(supabase.from('metric_submissions').select('*').eq('streamer_id', streamer.id).order('submitted_at', { ascending: false }).limit(500)),
+      dbResult<any[]>(supabase.from('live_sessions').select('*').eq('streamer_id', streamer.id).order('started_at', { ascending: false }).limit(50)),
+      dbResult<any[]>(supabase.from('absences').select('*').eq('streamer_id', streamer.id).eq('status', 'ACTIVE').order('created_at', { ascending: false }).limit(1)),
+      dbResult<any[]>(supabase.from('vouchers').select('*').eq('streamer_id', streamer.id).order('created_at', { ascending: false }).limit(50)),
+      dbResult<any>(supabase.from('guild_configs').select('weekly_goal_minutes,monthly_goal_minutes,monthly_prize_minimum_minutes').eq('guild_id', guildId).maybeSingle()),
+      getRanking(guildId, weekStart.toISOString(), now.toISOString()),
+      getRanking(guildId, monthStart.toISOString(), now.toISOString()),
+    ]);
+    const approvedIn = (from: Date) => metrics.filter((row: any) => row.status === 'APPROVED' && new Date(row.submittedAt) >= from).reduce((sum: number, row: any) => sum + row.durationMinutes, 0);
+    const rankFor = (rows: any[]) => rows.find((row: any) => row.streamerId === streamer.id)?.rank ?? null;
+    res.json({ ...streamer, metrics, lives, absences, vouchers, goals: { weeklyMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyMinutes: config?.monthlyGoalMinutes ?? 4320, prizeMinimumMinutes: config?.monthlyPrizeMinimumMinutes ?? 4320 }, progress: { weeklyApprovedMinutes: approvedIn(weekStart), monthlyApprovedMinutes: approvedIn(monthStart), approvedMinutes: metrics.filter((row: any) => row.status === 'APPROVED').reduce((sum: number, row: any) => sum + row.durationMinutes, 0) }, rankings: { weekly: rankFor(weekRank), monthly: rankFor(monthRank) } });
+  } catch (error) { next(error); }
+});
+
+async function getRanking(guildId: string, from: string, to: string) {
+  const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,duration_minutes,streamer:streamers!inner(*)').eq('status', 'APPROVED').eq('streamer.guild_id', guildId).gte('submitted_at', from).lt('submitted_at', to).limit(10000));
+  const grouped = new Map<string, { streamer: any; approvedMinutes: number }>();
+  for (const row of rows) { const old = grouped.get(row.streamerId); grouped.set(row.streamerId, { streamer: row.streamer, approvedMinutes: (old?.approvedMinutes ?? 0) + row.durationMinutes }); }
+  return [...grouped.entries()].sort((a, b) => b[1].approvedMinutes - a[1].approvedMinutes).map(([streamerId, row], index) => ({ streamerId, ...row, rank: index + 1 }));
+}
+
+app.get('/api/v1/staff/streamers', async (req, res, next) => {
+  try {
+    const guildId = String(req.query.guildId ?? '');
+    const now = new Date();
+    const weekStart = new Date(now); weekStart.setUTCHours(0, 0, 0, 0); weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [streamers, metrics, config] = await Promise.all([
+      dbResult<any[]>(supabase.from('streamers').select('*').eq('guild_id', guildId).order('level', { ascending: false }).order('display_name', { ascending: true }).limit(2000)),
+      dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,status,duration_minutes,submitted_at,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).gte('submitted_at', monthStart.toISOString()).limit(10000)),
+      dbResult<any>(supabase.from('guild_configs').select('weekly_goal_minutes,monthly_goal_minutes').eq('guild_id', guildId).maybeSingle()),
+    ]);
+    const level = String(req.query.level ?? '');
+    const filtered = level && ['LEVEL_1','LEVEL_2','LEVEL_3','LEVEL_4','UNASSIGNED'].includes(level) ? streamers.filter((row: any) => level === 'UNASSIGNED' ? !row.level : row.level === level) : streamers;
+    res.json(filtered.map((streamer: any) => {
+      const own = metrics.filter((row: any) => row.streamerId === streamer.id);
+      const approved = own.filter((row: any) => row.status === 'APPROVED');
+      const sum = (from: Date) => approved.filter((row: any) => new Date(row.submittedAt) >= from).reduce((total: number, row: any) => total + row.durationMinutes, 0);
+      return { ...streamer, weeklyApprovedMinutes: sum(weekStart), monthlyApprovedMinutes: sum(monthStart), pendingMetrics: own.filter((row: any) => row.status === 'PENDING').length, weeklyGoalMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyGoalMinutes: config?.monthlyGoalMinutes ?? 4320 };
+    }));
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/v1/staff/streamers/:id', async (req, res, next) => {
+  try {
+    const { level, active } = req.body as { level?: string | null; active?: boolean };
+    const guildId = String(req.query.guildId ?? '');
+    if (!(level === null || ['LEVEL_1','LEVEL_2','LEVEL_3','LEVEL_4'].includes(level ?? '')) || typeof active !== 'boolean') return res.status(400).json({ error: 'invalid_payload' });
+    const streamer = await dbResult<any>(supabase.from('streamers').select('*').eq('id', req.params.id).eq('guild_id', guildId).maybeSingle());
+    if (!streamer) return res.status(404).json({ error: 'not_found' });
+    const config = await dbResult<any>(supabase.from('guild_configs').select('values').eq('guild_id', guildId).maybeSingle());
+    const values = (config?.values ?? {}) as Record<string, unknown>;
+    const roleKey: Record<string, string> = { LEVEL_1: 'streamerLevel1RoleId', LEVEL_2: 'streamerLevel2RoleId', LEVEL_3: 'streamerLevel3RoleId', LEVEL_4: 'streamerLevel4RoleId' };
+    const roleSetting = typeof level === 'string' ? roleKey[level] : undefined;
+    const selectedRole = roleSetting ? values[roleSetting] : null;
+    if (active && level && typeof selectedRole !== 'string') return res.status(409).json({ error: 'streamer_role_not_configured' });
+    if (!client.isReady()) return res.status(503).json({ error: 'discord_bot_not_ready' });
+    const guild = await client.guilds.fetch(guildId);
+    const member = await guild.members.fetch(streamer.discordId);
+    const roleIds = Object.values(roleKey).map((key) => values[key]).filter((value): value is string => typeof value === 'string' && value.length > 0);
+    const targetRole = active ? selectedRole : null;
+    const remove = roleIds.filter((roleId) => roleId !== targetRole && member.roles.cache.has(roleId));
+    if (remove.length) await member.roles.remove(remove, 'Nível atualizado pelo painel staff do site');
+    if (active && typeof targetRole === 'string' && !member.roles.cache.has(targetRole)) await member.roles.add(targetRole, 'Nível atualizado pelo painel staff do site');
+    const updated = await dbResult<any>(supabase.from('streamers').update({ level, active }).eq('id', req.params.id).eq('guild_id', guildId).select('*').maybeSingle());
+    if (!updated) return res.status(404).json({ error: 'not_found' });
+    res.json(updated);
   } catch (error) { next(error); }
 });
 
@@ -41,10 +110,7 @@ app.get('/api/v1/rankings', async (req, res, next) => {
   try {
     const from = String(req.query.from ?? new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString());
     const to = String(req.query.to ?? new Date().toISOString());
-    const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,duration_minutes,streamer:streamers!inner(*)').eq('status', 'APPROVED').eq('streamer.guild_id', String(req.query.guildId ?? '')).gte('submitted_at', from).lt('submitted_at', to));
-    const grouped = new Map<string, { streamer: any; approvedMinutes: number }>();
-    for (const row of rows) { const old = grouped.get(row.streamerId); grouped.set(row.streamerId, { streamer: row.streamer, approvedMinutes: (old?.approvedMinutes ?? 0) + row.durationMinutes }); }
-    res.json([...grouped.values()].sort((a, b) => b.approvedMinutes - a.approvedMinutes).slice(0, 10).map((row, index) => ({ rank: index + 1, ...row })));
+    res.json((await getRanking(String(req.query.guildId ?? ''), from, to)).slice(0, 10));
   } catch (error) { next(error); }
 });
 
