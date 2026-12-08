@@ -11,6 +11,7 @@ import { panelTitles } from '../panels/content';
 import { publicPanelKinds, publishPanel } from '../panels/publish';
 
 const questions = ['Nome do Canal / Perfil', 'Plataforma principal (TikTok, YouTube, Twitch, Kick ou outra)', 'Link direto do canal', 'Idade real', 'Quantidade de seguidores/inscritos', 'ID na cidade (ou se ainda vai criar)', 'Há quanto tempo joga GTA RP e qual o foco do conteúdo?', '[RP — Metagaming] O que faria se o chat passasse informação privilegiada durante uma ação?', '[RP — Amor à Vida] Como reagiria sob a mira de uma arma em abordagem ou sequestro?', 'Por que quer representar a cidade e quantas vezes por semana costuma fazer live?', 'Foto do perfil (envie uma imagem como anexo)'];
+const DEFAULT_LIVE_ANNOUNCEMENTS_CHANNEL_ID = '1579548716472475851';
 const forms = new Map<string, { id: string; answers: string[]; step: number; last: number }>();
 type Field = [string, string, TextInputStyle, boolean];
 const short = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Short, required];
@@ -159,7 +160,9 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     await i.deferReply({ ephemeral: true });
     const settings = await config(guildId);
     // O ID indicado no .env é o destino padrão solicitado; /config canal segue como fallback.
-    const target = process.env.CHANNEL_LIVE_ANNOUNCEMENTS_ID?.trim() || (typeof settings.liveAnnouncementsChannelId === 'string' ? settings.liveAnnouncementsChannelId : '');
+    const target = process.env.CHANNEL_LIVE_ANNOUNCEMENTS_ID?.trim()
+      || (typeof settings.liveAnnouncementsChannelId === 'string' ? settings.liveAnnouncementsChannelId : '')
+      || DEFAULT_LIVE_ANNOUNCEMENTS_CHANNEL_ID;
     if (!target) return i.editReply('Live não registrada: configure o canal de anúncios Estou On pelo ID 1579548716472475851 ou use /config canal.');
     const channel = await client.channels.fetch(target).catch(() => null);
     if (!channel?.isTextBased() || channel.isDMBased()) return i.editReply(`Live não registrada: o canal de anúncios ${target} não foi encontrado ou não é um canal de texto acessível pelo bot.`);
