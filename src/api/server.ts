@@ -14,6 +14,18 @@ function authorized(req: express.Request, res: express.Response, next: express.N
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 app.use('/api/v1', authorized);
 
+// O site consulta os cargos no servidor via bot, sem depender de um token OAuth expirável.
+app.get('/api/v1/members/:discordId/roles', async (req, res, next) => {
+  try {
+    const guildId = String(req.query.guildId ?? '');
+    if (!guildId || !/^\d{17,20}$/.test(req.params.discordId)) return res.status(400).json({ error: 'invalid_member' });
+    if (!client.isReady()) return res.status(503).json({ error: 'discord_bot_not_ready' });
+    const guild = await client.guilds.fetch(guildId);
+    const member = await guild.members.fetch(req.params.discordId);
+    res.json({ roleIds: [...member.roles.cache.keys()] });
+  } catch (error) { next(error); }
+});
+
 app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
   try {
     const guildId = String(req.query.guildId ?? '');
