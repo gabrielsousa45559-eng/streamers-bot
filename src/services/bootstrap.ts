@@ -1,10 +1,9 @@
-import { Prisma } from '@prisma/client';
+import { orm } from '../db';
 import { env } from '../config';
-import { prisma } from '../db';
 
 /** Importa os IDs do .env uma única vez; depois, o /config passa a ser a fonte de alterações. */
 export async function seedInitialConfig() {
-  const existing = await prisma.guildConfig.findUnique({ where: { guildId: env.DISCORD_GUILD_ID } });
+  const existing = await orm.GuildConfig.where({ guildId: env.DISCORD_GUILD_ID }).first();
 
   const envValue = (name: string) => {
     const value = process.env[name]?.trim();
@@ -52,11 +51,11 @@ export async function seedInitialConfig() {
     const value = Number(process.env[name]);
     return Number.isFinite(value) && value >= 0 ? Math.round(value * 60) : fallback * 60;
   };
-  await prisma.guildConfig.upsert({ where: { guildId: env.DISCORD_GUILD_ID }, create: {
-    guildId: env.DISCORD_GUILD_ID, values: values as Prisma.InputJsonObject,
+  const row = { guildId: env.DISCORD_GUILD_ID, values: values as never,
     weeklyGoalMinutes: hours('WEEKLY_GOAL_HOURS', 18),
     monthlyGoalMinutes: hours('MONTHLY_GOAL_HOURS', 72),
-    monthlyPrizeMinimumMinutes: hours('MONTHLY_PRIZE_MINIMUM_HOURS', 72),
-  }, update: { values: values as Prisma.InputJsonObject } });
+    monthlyPrizeMinimumMinutes: hours('MONTHLY_PRIZE_MINIMUM_HOURS', 72) };
+  if (existing) await orm.GuildConfig.where({ id: existing.id }).update({ values: values as never });
+  else await orm.GuildConfig.create(row);
   console.log(`Configuração inicial importada do .env para o servidor ${env.DISCORD_GUILD_ID}.`);
 }

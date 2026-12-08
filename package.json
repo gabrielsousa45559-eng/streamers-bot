@@ -3,27 +3,29 @@
   "version": "1.0.0",
   "private": true,
   "description": "Bot em painéis para gestão dos Streamers Distrito RP",
-  "engines": { "node": ">=20.19.0" },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
-    "start": "npm run db:generate && tsx src/index.ts",
+    "build": "tsc -p tsconfig.json && node -e \"require('fs').cpSync('src/prisma', 'dist/prisma', { recursive: true })\"",
+    "start": "tsx src/index.ts",
     "start:shard": "npm start",
-    "commands": "tsx src/deploy-commands.ts",
-    "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "commands": "tsx src/deploy-commands.ts"
   },
   "dependencies": {
-    "@prisma/adapter-mariadb": "7.10.1",
-    "@prisma/client": "7.10.1",
+    "@prisma/composer": "0.40.0",
+    "@prisma/composer-prisma-cloud": "0.40.0",
+    "@prisma/orm-postgres": "8.0.0-rc.25",
+    "arktype": "^2.2.3",
     "discord.js": "^14.25.1",
     "dotenv": "^16.6.1",
+    "effect": "4.1.4",
     "express": "^5.1.0",
     "luxon": "^3.7.2",
-    "prisma": "7.10.1",
     "node-cron": "^4.2.1",
+    "pg": "^8.22.0",
+    "temporal-polyfill": "^1.0.8",
     "tsx": "^4.20.6",
     "zod": "^4.1.12"
   },
@@ -32,9 +34,14 @@
     "@types/luxon": "^3.7.1",
     "@types/node": "^22.19.1",
     "@types/node-cron": "^3.0.11",
+    "@types/pg": "^8.20.0",
+    "prisma": "8.0.0-rc.35",
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "effect": "^3.22.6"
+    "effect": "4.1.4",
+    "@effect/platform-bun": "4.1.4",
+    "@effect/platform-node": "4.1.4",
+    "@effect/platform-node-shared": "4.1.4"
   }
 }

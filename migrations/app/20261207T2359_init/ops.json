@@ -1,0 +1,1836 @@
+[
+  {
+    "id": "schema.public",
+    "label": "Create schema \"public\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "Create schema \"public\"",
+        "sql": "CREATE SCHEMA IF NOT EXISTS \"public\"",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.AbsenceStatus",
+    "label": "Create enum type \"AbsenceStatus\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "AbsenceStatus"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"AbsenceStatus\"",
+        "sql": "CREATE TYPE \"public\".\"AbsenceStatus\" AS ENUM ('ACTIVE', 'ENDED')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.ApplicationStatus",
+    "label": "Create enum type \"ApplicationStatus\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "ApplicationStatus"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"ApplicationStatus\"",
+        "sql": "CREATE TYPE \"public\".\"ApplicationStatus\" AS ENUM ('IN_PROGRESS', 'PENDING', 'APPROVED', 'REJECTED')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.MetricStatus",
+    "label": "Create enum type \"MetricStatus\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "MetricStatus"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"MetricStatus\"",
+        "sql": "CREATE TYPE \"public\".\"MetricStatus\" AS ENUM ('PENDING', 'APPROVED', 'REJECTED')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.PanelKind",
+    "label": "Create enum type \"PanelKind\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "PanelKind"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"PanelKind\"",
+        "sql": "CREATE TYPE \"public\".\"PanelKind\" AS ENUM ('REQUIREMENTS', 'BENEFITS', 'RULES', 'VOUCHER_RULES', 'APPLICATION', 'LIVE', 'METRICS', 'ABSENCE', 'CAM_REQUEST', 'DV_REQUEST', 'BONUS_REQUEST', 'TICKETS', 'RANKING')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.RequestType",
+    "label": "Create enum type \"RequestType\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "RequestType"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"RequestType\"",
+        "sql": "CREATE TYPE \"public\".\"RequestType\" AS ENUM ('DV', 'CAM', 'BONUS')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.ReviewStatus",
+    "label": "Create enum type \"ReviewStatus\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "ReviewStatus"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"ReviewStatus\"",
+        "sql": "CREATE TYPE \"public\".\"ReviewStatus\" AS ENUM ('PENDING', 'APPROVED', 'REJECTED')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.StreamerLevel",
+    "label": "Create enum type \"StreamerLevel\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "StreamerLevel"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"StreamerLevel\"",
+        "sql": "CREATE TYPE \"public\".\"StreamerLevel\" AS ENUM ('LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'LEVEL_4')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.TicketStatus",
+    "label": "Create enum type \"TicketStatus\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "TicketStatus"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"TicketStatus\"",
+        "sql": "CREATE TYPE \"public\".\"TicketStatus\" AS ENUM ('OPEN', 'CLOSED')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "createNativeEnumType.TicketType",
+    "label": "Create enum type \"TicketType\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "type",
+        "name": "TicketType"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create enum type \"TicketType\"",
+        "sql": "CREATE TYPE \"public\".\"TicketType\" AS ENUM ('SUPPORT', 'QUESTIONS')",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "table.Absence",
+    "label": "Create table \"Absence\"",
+    "summary": "Creates table \"Absence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Absence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Absence\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Absence\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Absence\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Absence\"",
+        "sql": "CREATE TABLE \"public\".\"Absence\" (\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"endedAt\" timestamp(3),\n  \"expectedReturn\" timestamp(3) NOT NULL,\n  \"id\" text NOT NULL,\n  \"reason\" text NOT NULL,\n  \"status\" \"AbsenceStatus\" DEFAULT 'ACTIVE'::\"AbsenceStatus\" NOT NULL,\n  \"streamerId\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Absence\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Absence\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Absence\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.Application",
+    "label": "Create table \"Application\"",
+    "summary": "Creates table \"Application\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Application"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Application\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Application\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Application\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Application\"",
+        "sql": "CREATE TABLE \"public\".\"Application\" (\n  \"answers\" jsonb NOT NULL,\n  \"applicantId\" text NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"guildId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"profileImageUrl\" character varying(2048),\n  \"reviewChannelId\" text,\n  \"reviewMessageId\" text,\n  \"reviewReason\" text,\n  \"reviewedAt\" timestamp(3),\n  \"reviewerId\" text,\n  \"status\" \"ApplicationStatus\" DEFAULT 'IN_PROGRESS'::\"ApplicationStatus\" NOT NULL,\n  \"streamerId\" text,\n  \"submittedAt\" timestamp(3),\n  \"updatedAt\" timestamp(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Application\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Application\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Application\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.AuditLog",
+    "label": "Create table \"AuditLog\"",
+    "summary": "Creates table \"AuditLog\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "AuditLog"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"AuditLog\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"AuditLog\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"AuditLog\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"AuditLog\"",
+        "sql": "CREATE TABLE \"public\".\"AuditLog\" (\n  \"action\" character varying(80) NOT NULL,\n  \"actorId\" text,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"details\" jsonb,\n  \"guildId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"subjectId\" text,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"AuditLog\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"AuditLog\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"AuditLog\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.GuildConfig",
+    "label": "Create table \"GuildConfig\"",
+    "summary": "Creates table \"GuildConfig\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "GuildConfig"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"GuildConfig\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"GuildConfig\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"GuildConfig\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"GuildConfig\"",
+        "sql": "CREATE TABLE \"public\".\"GuildConfig\" (\n  \"guildId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"monthlyGoalMinutes\" int4 DEFAULT 4320 NOT NULL,\n  \"monthlyPrizeMinimumMinutes\" int4 DEFAULT 4320 NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  \"values\" jsonb NOT NULL,\n  \"weeklyGoalMinutes\" int4 DEFAULT 1080 NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"GuildConfig\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"GuildConfig\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"GuildConfig\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.LiveSession",
+    "label": "Create table \"LiveSession\"",
+    "summary": "Creates table \"LiveSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "LiveSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"LiveSession\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"LiveSession\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"LiveSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"LiveSession\"",
+        "sql": "CREATE TABLE \"public\".\"LiveSession\" (\n  \"announcementChannelId\" text,\n  \"announcementMessageId\" text,\n  \"durationMinutes\" int4,\n  \"endedAt\" timestamp(3),\n  \"id\" text NOT NULL,\n  \"link\" character varying(2048) NOT NULL,\n  \"startedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"streamerId\" text NOT NULL,\n  \"title\" character varying(256) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"LiveSession\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"LiveSession\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"LiveSession\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.MetricSubmission",
+    "label": "Create table \"MetricSubmission\"",
+    "summary": "Creates table \"MetricSubmission\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "MetricSubmission"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"MetricSubmission\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"MetricSubmission\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"MetricSubmission\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"MetricSubmission\"",
+        "sql": "CREATE TABLE \"public\".\"MetricSubmission\" (\n  \"cityId\" text NOT NULL,\n  \"displayName\" text NOT NULL,\n  \"durationMinutes\" int4 NOT NULL,\n  \"id\" text NOT NULL,\n  \"proofUrl\" character varying(2048) NOT NULL,\n  \"reviewMessageId\" text,\n  \"reviewReason\" text,\n  \"reviewedAt\" timestamp(3),\n  \"reviewerId\" text,\n  \"status\" \"MetricStatus\" DEFAULT 'PENDING'::\"MetricStatus\" NOT NULL,\n  \"streamerId\" text NOT NULL,\n  \"submittedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"MetricSubmission\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"MetricSubmission\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"MetricSubmission\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.PanelContent",
+    "label": "Create table \"PanelContent\"",
+    "summary": "Creates table \"PanelContent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "PanelContent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"PanelContent\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"PanelContent\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"PanelContent\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"PanelContent\"",
+        "sql": "CREATE TABLE \"public\".\"PanelContent\" (\n  \"body\" text NOT NULL,\n  \"channelId\" text,\n  \"guildId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"imageUrl\" character varying(2048),\n  \"kind\" \"PanelKind\" NOT NULL,\n  \"messageId\" text,\n  \"title\" character varying(256) NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"PanelContent\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"PanelContent\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"PanelContent\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.StaffRequest",
+    "label": "Create table \"StaffRequest\"",
+    "summary": "Creates table \"StaffRequest\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "StaffRequest"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"StaffRequest\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StaffRequest\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"StaffRequest\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"StaffRequest\"",
+        "sql": "CREATE TABLE \"public\".\"StaffRequest\" (\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"details\" jsonb NOT NULL,\n  \"id\" text NOT NULL,\n  \"reviewMessageId\" text,\n  \"reviewReason\" text,\n  \"reviewedAt\" timestamp(3),\n  \"reviewerId\" text,\n  \"status\" \"ReviewStatus\" DEFAULT 'PENDING'::\"ReviewStatus\" NOT NULL,\n  \"streamerId\" text NOT NULL,\n  \"type\" \"RequestType\" NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"StaffRequest\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"StaffRequest\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"StaffRequest\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.Streamer",
+    "label": "Create table \"Streamer\"",
+    "summary": "Creates table \"Streamer\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Streamer"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Streamer\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Streamer\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Streamer\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Streamer\"",
+        "sql": "CREATE TABLE \"public\".\"Streamer\" (\n  \"active\" bool DEFAULT false NOT NULL,\n  \"approvedAt\" timestamp(3),\n  \"cityId\" text,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"discordId\" text NOT NULL,\n  \"displayName\" text,\n  \"guildId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"level\" \"StreamerLevel\",\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Streamer\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Streamer\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Streamer\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.Ticket",
+    "label": "Create table \"Ticket\"",
+    "summary": "Creates table \"Ticket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Ticket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Ticket\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Ticket\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Ticket\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Ticket\"",
+        "sql": "CREATE TABLE \"public\".\"Ticket\" (\n  \"channelId\" text NOT NULL,\n  \"claimedById\" text,\n  \"closedAt\" timestamp(3),\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"guildId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"openerId\" text NOT NULL,\n  \"status\" \"TicketStatus\" DEFAULT 'OPEN'::\"TicketStatus\" NOT NULL,\n  \"transcriptUrl\" character varying(2048),\n  \"type\" \"TicketType\" NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Ticket\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Ticket\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Ticket\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.Voucher",
+    "label": "Create table \"Voucher\"",
+    "summary": "Creates table \"Voucher\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Voucher"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Voucher\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Voucher\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Voucher\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Voucher\"",
+        "sql": "CREATE TABLE \"public\".\"Voucher\" (\n  \"amount\" numeric(10,2) NOT NULL,\n  \"code\" character varying(64) NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"cycle\" character varying(7) NOT NULL,\n  \"id\" text NOT NULL,\n  \"streamerId\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Voucher\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Voucher\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Voucher\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "index.Absence.Absence_streamerId_status_idx",
+    "label": "Create index \"Absence_streamerId_status_idx\" on \"Absence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Absence_streamerId_status_idx",
+        "table": "Absence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Absence_streamerId_status_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Absence_streamerId_status_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Absence_streamerId_status_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Absence_streamerId_status_idx\"",
+        "sql": "CREATE INDEX \"Absence_streamerId_status_idx\" ON \"public\".\"Absence\" (\"streamerId\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Absence_streamerId_status_idx\" exists on \"Absence\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Absence_streamerId_status_idx\"",
+          "i",
+          "I",
+          "\"public\".\"Absence\"",
+          "btree",
+          "[\"streamerId\",\"status\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Application.Application_guildId_applicantId_status_idx",
+    "label": "Create index \"Application_guildId_applicantId_status_idx\" on \"Application\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Application_guildId_applicantId_status_idx",
+        "table": "Application"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Application_guildId_applicantId_status_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Application_guildId_applicantId_status_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Application_guildId_applicantId_status_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Application_guildId_applicantId_status_idx\"",
+        "sql": "CREATE INDEX \"Application_guildId_applicantId_status_idx\" ON \"public\".\"Application\" (\"guildId\", \"applicantId\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Application_guildId_applicantId_status_idx\" exists on \"Application\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Application_guildId_applicantId_status_idx\"",
+          "i",
+          "I",
+          "\"public\".\"Application\"",
+          "btree",
+          "[\"guildId\",\"applicantId\",\"status\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.AuditLog.AuditLog_guildId_createdAt_idx",
+    "label": "Create index \"AuditLog_guildId_createdAt_idx\" on \"AuditLog\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "AuditLog_guildId_createdAt_idx",
+        "table": "AuditLog"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"AuditLog_guildId_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"AuditLog_guildId_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"AuditLog_guildId_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"AuditLog_guildId_createdAt_idx\"",
+        "sql": "CREATE INDEX \"AuditLog_guildId_createdAt_idx\" ON \"public\".\"AuditLog\" (\"guildId\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"AuditLog_guildId_createdAt_idx\" exists on \"AuditLog\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"AuditLog_guildId_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"AuditLog\"",
+          "btree",
+          "[\"guildId\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.GuildConfig.GuildConfig_guildId_key",
+    "label": "Create index \"GuildConfig_guildId_key\" on \"GuildConfig\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "GuildConfig_guildId_key",
+        "table": "GuildConfig"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"GuildConfig_guildId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"GuildConfig_guildId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"GuildConfig_guildId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"GuildConfig_guildId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"GuildConfig_guildId_key\" ON \"public\".\"GuildConfig\" (\"guildId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"GuildConfig_guildId_key\" exists on \"GuildConfig\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"GuildConfig_guildId_key\"",
+          "i",
+          "I",
+          "\"public\".\"GuildConfig\"",
+          "btree",
+          "[\"guildId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.LiveSession.LiveSession_startedAt_idx",
+    "label": "Create index \"LiveSession_startedAt_idx\" on \"LiveSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "LiveSession_startedAt_idx",
+        "table": "LiveSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"LiveSession_startedAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"LiveSession_startedAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"LiveSession_startedAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"LiveSession_startedAt_idx\"",
+        "sql": "CREATE INDEX \"LiveSession_startedAt_idx\" ON \"public\".\"LiveSession\" (\"startedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"LiveSession_startedAt_idx\" exists on \"LiveSession\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"LiveSession_startedAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"LiveSession\"",
+          "btree",
+          "[\"startedAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.LiveSession.LiveSession_streamerId_endedAt_idx",
+    "label": "Create index \"LiveSession_streamerId_endedAt_idx\" on \"LiveSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "LiveSession_streamerId_endedAt_idx",
+        "table": "LiveSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"LiveSession_streamerId_endedAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"LiveSession_streamerId_endedAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"LiveSession_streamerId_endedAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"LiveSession_streamerId_endedAt_idx\"",
+        "sql": "CREATE INDEX \"LiveSession_streamerId_endedAt_idx\" ON \"public\".\"LiveSession\" (\"streamerId\", \"endedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"LiveSession_streamerId_endedAt_idx\" exists on \"LiveSession\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"LiveSession_streamerId_endedAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"LiveSession\"",
+          "btree",
+          "[\"streamerId\",\"endedAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.MetricSubmission.MetricSubmission_status_submittedAt_idx",
+    "label": "Create index \"MetricSubmission_status_submittedAt_idx\" on \"MetricSubmission\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "MetricSubmission_status_submittedAt_idx",
+        "table": "MetricSubmission"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"MetricSubmission_status_submittedAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"MetricSubmission_status_submittedAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"MetricSubmission_status_submittedAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"MetricSubmission_status_submittedAt_idx\"",
+        "sql": "CREATE INDEX \"MetricSubmission_status_submittedAt_idx\" ON \"public\".\"MetricSubmission\" (\"status\", \"submittedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"MetricSubmission_status_submittedAt_idx\" exists on \"MetricSubmission\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"MetricSubmission_status_submittedAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"MetricSubmission\"",
+          "btree",
+          "[\"status\",\"submittedAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.MetricSubmission.MetricSubmission_streamerId_status_submittedAt_idx",
+    "label": "Create index \"MetricSubmission_streamerId_status_submittedAt_idx\" on \"MetricSubmission\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "MetricSubmission_streamerId_status_submittedAt_idx",
+        "table": "MetricSubmission"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"MetricSubmission_streamerId_status_submittedAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"MetricSubmission_streamerId_status_submittedAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"MetricSubmission_streamerId_status_submittedAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"MetricSubmission_streamerId_status_submittedAt_idx\"",
+        "sql": "CREATE INDEX \"MetricSubmission_streamerId_status_submittedAt_idx\" ON \"public\".\"MetricSubmission\" (\"streamerId\", \"status\", \"submittedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"MetricSubmission_streamerId_status_submittedAt_idx\" exists on \"MetricSubmission\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"MetricSubmission_streamerId_status_submittedAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"MetricSubmission\"",
+          "btree",
+          "[\"streamerId\",\"status\",\"submittedAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.PanelContent.PanelContent_guildId_kind_key",
+    "label": "Create index \"PanelContent_guildId_kind_key\" on \"PanelContent\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "PanelContent_guildId_kind_key",
+        "table": "PanelContent"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"PanelContent_guildId_kind_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"PanelContent_guildId_kind_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"PanelContent_guildId_kind_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"PanelContent_guildId_kind_key\"",
+        "sql": "CREATE UNIQUE INDEX \"PanelContent_guildId_kind_key\" ON \"public\".\"PanelContent\" (\"guildId\", \"kind\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"PanelContent_guildId_kind_key\" exists on \"PanelContent\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"PanelContent_guildId_kind_key\"",
+          "i",
+          "I",
+          "\"public\".\"PanelContent\"",
+          "btree",
+          "[\"guildId\",\"kind\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StaffRequest.StaffRequest_status_createdAt_idx",
+    "label": "Create index \"StaffRequest_status_createdAt_idx\" on \"StaffRequest\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StaffRequest_status_createdAt_idx",
+        "table": "StaffRequest"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StaffRequest_status_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StaffRequest_status_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StaffRequest_status_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StaffRequest_status_createdAt_idx\"",
+        "sql": "CREATE INDEX \"StaffRequest_status_createdAt_idx\" ON \"public\".\"StaffRequest\" (\"status\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StaffRequest_status_createdAt_idx\" exists on \"StaffRequest\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StaffRequest_status_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"StaffRequest\"",
+          "btree",
+          "[\"status\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Streamer.Streamer_guildId_active_idx",
+    "label": "Create index \"Streamer_guildId_active_idx\" on \"Streamer\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Streamer_guildId_active_idx",
+        "table": "Streamer"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Streamer_guildId_active_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Streamer_guildId_active_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Streamer_guildId_active_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Streamer_guildId_active_idx\"",
+        "sql": "CREATE INDEX \"Streamer_guildId_active_idx\" ON \"public\".\"Streamer\" (\"guildId\", \"active\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Streamer_guildId_active_idx\" exists on \"Streamer\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Streamer_guildId_active_idx\"",
+          "i",
+          "I",
+          "\"public\".\"Streamer\"",
+          "btree",
+          "[\"guildId\",\"active\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Streamer.Streamer_guildId_discordId_key",
+    "label": "Create index \"Streamer_guildId_discordId_key\" on \"Streamer\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Streamer_guildId_discordId_key",
+        "table": "Streamer"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Streamer_guildId_discordId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Streamer_guildId_discordId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Streamer_guildId_discordId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Streamer_guildId_discordId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"Streamer_guildId_discordId_key\" ON \"public\".\"Streamer\" (\"guildId\", \"discordId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Streamer_guildId_discordId_key\" exists on \"Streamer\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Streamer_guildId_discordId_key\"",
+          "i",
+          "I",
+          "\"public\".\"Streamer\"",
+          "btree",
+          "[\"guildId\",\"discordId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Ticket.Ticket_channelId_key",
+    "label": "Create index \"Ticket_channelId_key\" on \"Ticket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Ticket_channelId_key",
+        "table": "Ticket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Ticket_channelId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Ticket_channelId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Ticket_channelId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Ticket_channelId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"Ticket_channelId_key\" ON \"public\".\"Ticket\" (\"channelId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Ticket_channelId_key\" exists on \"Ticket\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Ticket_channelId_key\"",
+          "i",
+          "I",
+          "\"public\".\"Ticket\"",
+          "btree",
+          "[\"channelId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Ticket.Ticket_guildId_openerId_status_idx",
+    "label": "Create index \"Ticket_guildId_openerId_status_idx\" on \"Ticket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Ticket_guildId_openerId_status_idx",
+        "table": "Ticket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Ticket_guildId_openerId_status_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Ticket_guildId_openerId_status_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Ticket_guildId_openerId_status_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Ticket_guildId_openerId_status_idx\"",
+        "sql": "CREATE INDEX \"Ticket_guildId_openerId_status_idx\" ON \"public\".\"Ticket\" (\"guildId\", \"openerId\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Ticket_guildId_openerId_status_idx\" exists on \"Ticket\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Ticket_guildId_openerId_status_idx\"",
+          "i",
+          "I",
+          "\"public\".\"Ticket\"",
+          "btree",
+          "[\"guildId\",\"openerId\",\"status\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Voucher.Voucher_code_key",
+    "label": "Create index \"Voucher_code_key\" on \"Voucher\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Voucher_code_key",
+        "table": "Voucher"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Voucher_code_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Voucher_code_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Voucher_code_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Voucher_code_key\"",
+        "sql": "CREATE UNIQUE INDEX \"Voucher_code_key\" ON \"public\".\"Voucher\" (\"code\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Voucher_code_key\" exists on \"Voucher\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Voucher_code_key\"",
+          "i",
+          "I",
+          "\"public\".\"Voucher\"",
+          "btree",
+          "[\"code\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Voucher.Voucher_cycle_createdAt_idx",
+    "label": "Create index \"Voucher_cycle_createdAt_idx\" on \"Voucher\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Voucher_cycle_createdAt_idx",
+        "table": "Voucher"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Voucher_cycle_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Voucher_cycle_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Voucher_cycle_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Voucher_cycle_createdAt_idx\"",
+        "sql": "CREATE INDEX \"Voucher_cycle_createdAt_idx\" ON \"public\".\"Voucher\" (\"cycle\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Voucher_cycle_createdAt_idx\" exists on \"Voucher\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Voucher_cycle_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"Voucher\"",
+          "btree",
+          "[\"cycle\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.Absence.Absence_streamerId_fkey",
+    "label": "Add foreign key \"Absence_streamerId_fkey\" on \"Absence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "Absence_streamerId_fkey",
+        "table": "Absence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"Absence_streamerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "Absence_streamerId_fkey",
+          "public",
+          "\"public\".\"Absence\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"Absence_streamerId_fkey\" on \"Absence\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"Absence_streamerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"Absence\"\nADD CONSTRAINT \"Absence_streamerId_fkey\"\nFOREIGN KEY (\"streamerId\")\nREFERENCES \"public\".\"Streamer\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"Absence_streamerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "Absence_streamerId_fkey",
+          "public",
+          "\"public\".\"Absence\"",
+          "f",
+          "[\"streamerId\"]",
+          "\"public\".\"Streamer\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.Application.Application_streamerId_fkey",
+    "label": "Add foreign key \"Application_streamerId_fkey\" on \"Application\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "Application_streamerId_fkey",
+        "table": "Application"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"Application_streamerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "Application_streamerId_fkey",
+          "public",
+          "\"public\".\"Application\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"Application_streamerId_fkey\" on \"Application\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"Application_streamerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"Application\"\nADD CONSTRAINT \"Application_streamerId_fkey\"\nFOREIGN KEY (\"streamerId\")\nREFERENCES \"public\".\"Streamer\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"Application_streamerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "Application_streamerId_fkey",
+          "public",
+          "\"public\".\"Application\"",
+          "f",
+          "[\"streamerId\"]",
+          "\"public\".\"Streamer\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.LiveSession.LiveSession_streamerId_fkey",
+    "label": "Add foreign key \"LiveSession_streamerId_fkey\" on \"LiveSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "LiveSession_streamerId_fkey",
+        "table": "LiveSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"LiveSession_streamerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "LiveSession_streamerId_fkey",
+          "public",
+          "\"public\".\"LiveSession\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"LiveSession_streamerId_fkey\" on \"LiveSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"LiveSession_streamerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"LiveSession\"\nADD CONSTRAINT \"LiveSession_streamerId_fkey\"\nFOREIGN KEY (\"streamerId\")\nREFERENCES \"public\".\"Streamer\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"LiveSession_streamerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "LiveSession_streamerId_fkey",
+          "public",
+          "\"public\".\"LiveSession\"",
+          "f",
+          "[\"streamerId\"]",
+          "\"public\".\"Streamer\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.MetricSubmission.MetricSubmission_streamerId_fkey",
+    "label": "Add foreign key \"MetricSubmission_streamerId_fkey\" on \"MetricSubmission\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "MetricSubmission_streamerId_fkey",
+        "table": "MetricSubmission"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"MetricSubmission_streamerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "MetricSubmission_streamerId_fkey",
+          "public",
+          "\"public\".\"MetricSubmission\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"MetricSubmission_streamerId_fkey\" on \"MetricSubmission\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"MetricSubmission_streamerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"MetricSubmission\"\nADD CONSTRAINT \"MetricSubmission_streamerId_fkey\"\nFOREIGN KEY (\"streamerId\")\nREFERENCES \"public\".\"Streamer\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"MetricSubmission_streamerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "MetricSubmission_streamerId_fkey",
+          "public",
+          "\"public\".\"MetricSubmission\"",
+          "f",
+          "[\"streamerId\"]",
+          "\"public\".\"Streamer\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.StaffRequest.StaffRequest_streamerId_fkey",
+    "label": "Add foreign key \"StaffRequest_streamerId_fkey\" on \"StaffRequest\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "StaffRequest_streamerId_fkey",
+        "table": "StaffRequest"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"StaffRequest_streamerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "StaffRequest_streamerId_fkey",
+          "public",
+          "\"public\".\"StaffRequest\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"StaffRequest_streamerId_fkey\" on \"StaffRequest\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"StaffRequest_streamerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"StaffRequest\"\nADD CONSTRAINT \"StaffRequest_streamerId_fkey\"\nFOREIGN KEY (\"streamerId\")\nREFERENCES \"public\".\"Streamer\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"StaffRequest_streamerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "StaffRequest_streamerId_fkey",
+          "public",
+          "\"public\".\"StaffRequest\"",
+          "f",
+          "[\"streamerId\"]",
+          "\"public\".\"Streamer\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.Voucher.Voucher_streamerId_fkey",
+    "label": "Add foreign key \"Voucher_streamerId_fkey\" on \"Voucher\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "Voucher_streamerId_fkey",
+        "table": "Voucher"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"Voucher_streamerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "Voucher_streamerId_fkey",
+          "public",
+          "\"public\".\"Voucher\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"Voucher_streamerId_fkey\" on \"Voucher\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"Voucher_streamerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"Voucher\"\nADD CONSTRAINT \"Voucher_streamerId_fkey\"\nFOREIGN KEY (\"streamerId\")\nREFERENCES \"public\".\"Streamer\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"Voucher_streamerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "Voucher_streamerId_fkey",
+          "public",
+          "\"public\".\"Voucher\"",
+          "f",
+          "[\"streamerId\"]",
+          "\"public\".\"Streamer\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  }
+]

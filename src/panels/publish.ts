@@ -1,13 +1,14 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, ComponentType, MessageFlags } from 'discord.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { prisma } from '../db';
+import { and } from '@prisma/orm-postgres/orm-client';
+import { orm } from '../db';
 import { brand } from '../config';
-import { panelCopy, panelTitles } from './content';
+import { panelCopy, panelTitles, publicPanelKinds, type PublicPanelKind } from './content';
 import { button, imageFile, linkButton, row } from '../lib/ui';
 
-export const publicPanelKinds = ['REQUIREMENTS', 'BENEFITS', 'RULES', 'VOUCHER_RULES', 'APPLICATION', 'LIVE', 'METRICS', 'ABSENCE', 'CAM_REQUEST', 'DV_REQUEST', 'BONUS_REQUEST', 'TICKETS', 'RANKING'] as const;
-export type PublicPanelKind = typeof publicPanelKinds[number];
+export { publicPanelKinds };
+export type { PublicPanelKind };
 
 const panelChannelEnv: Record<PublicPanelKind, string> = {
   REQUIREMENTS: 'CHANNEL_REQUIREMENTS_PANEL_ID', BENEFITS: 'CHANNEL_BENEFITS_PANEL_ID',
@@ -32,7 +33,7 @@ const panelNavigation: Partial<Record<PublicPanelKind, Array<[PublicPanelKind, s
 };
 
 async function panelControls(guildId: string, kind: PublicPanelKind) {
-  const saved = await prisma.guildConfig.findUnique({ where: { guildId }, select: { values: true } });
+  const saved = await orm.GuildConfig.where({ guildId }).first();
   const savedChannels = ((saved?.values as Record<string, unknown> | undefined)?.panelChannels ?? {}) as Record<string, string>;
   const actions: ButtonBuilder[] = [];
   switch (kind) {
@@ -95,7 +96,7 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
   const channel = await client.channels.fetch(channelId);
   if (!channel || channel.type !== ChannelType.GuildText) throw new Error('Escolha um canal de texto deste servidor.');
   if (channel.guildId !== guildId) throw new Error('O canal escolhido pertence a outro servidor.');
-  const saved = await prisma.panelContent.findUnique({ where: { guildId_kind: { guildId, kind } } });
+  const saved = await orm.PanelContent.where((p) => and(p.guildId.eq(guildId), p.kind.eq(kind))).first();
   const image = panelImage(kind);
   const files: AttachmentBuilder[] = [];
   const imageUrl = image ? `attachment://${image.name}` : saved?.imageUrl;
@@ -125,6 +126,7 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
     message.flags.has(MessageFlags.IsComponentsV2) && JSON.stringify(message.components).includes(title)
   ));
   const message = old ? await old.edit(payload) : await channel.send(payload);
-  await prisma.panelContent.upsert({ where: { guildId_kind: { guildId, kind } }, create: { guildId, kind, title: saved?.title ?? panelTitles[kind], body: saved?.body ?? fallbackBody(kind), channelId, messageId: message.id, imageUrl: saved?.imageUrl }, update: { channelId, messageId: message.id } });
+  if (saved) await orm.PanelContent.where({ id: saved.id }).update({ channelId, messageId: message.id });
+  else await orm.PanelContent.create({ guildId, kind, title: panelTitles[kind], body: fallbackBody(kind), channelId, messageId: message.id });
   return message;
 }

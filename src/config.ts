@@ -1,46 +1,13 @@
-import 'dotenv/config';
-import { z } from 'zod';
+import service from './composer/service';
 
-const schema = z.object({
-  DISCORD_TOKEN: z.string().min(1), DISCORD_CLIENT_ID: z.string().min(1), DISCORD_GUILD_ID: z.string().min(1),
-  DATABASE_URL: z.string().min(1), API_PORT: z.coerce.number().default(3000), API_BEARER_TOKEN: z.string().min(24),
-  TIMEZONE: z.string().default('America/Sao_Paulo'),
-});
-export const env = schema.parse(process.env);
+const input = service.input();
+
+export const env = {
+  DISCORD_TOKEN: input.discordToken.expose(),
+  DISCORD_CLIENT_ID: input.discordClientId,
+  DISCORD_GUILD_ID: input.discordGuildId,
+  API_BEARER_TOKEN: input.apiBearerToken.expose(),
+  TIMEZONE: input.timezone,
+} as const;
+
 export const brand = { name: 'Estúdio Streamer — Distrito RP', color: 0xf5b400 } as const;
-
-// DATABASE_URL is the source of truth for both the bot and Prisma CLI.
-// The current Shard Cloud MySQL endpoint rejects TLS connections.
-export function mysqlConnectionOptions() {
-  let url: URL;
-  try {
-    url = new URL(env.DATABASE_URL);
-  } catch {
-    throw new Error('DATABASE_URL inválida. Use mysql://usuario:senha@host:3306/banco.');
-  }
-
-  if (url.protocol !== 'mysql:' || !url.hostname || !url.username || !url.pathname || url.pathname === '/') {
-    throw new Error('DATABASE_URL inválida. Informe protocolo mysql, usuário, host e nome do banco.');
-  }
-
-  let user: string;
-  let password: string;
-  let database: string;
-  try {
-    user = decodeURIComponent(url.username);
-    password = decodeURIComponent(url.password);
-    database = decodeURIComponent(url.pathname.slice(1));
-  } catch {
-    throw new Error('DATABASE_URL contém caracteres escapados inválidos.');
-  }
-
-  return {
-    host: url.hostname,
-    port: Number(url.port || 3306),
-    user,
-    password,
-    database,
-    ssl: false,
-    connectionLimit: 5,
-  };
-}

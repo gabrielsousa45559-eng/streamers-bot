@@ -1,6 +1,7 @@
-import { PrismaClient } from '@prisma/client';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { mysqlConnectionOptions } from './config';
+import service from './composer/service';
 
-const adapter = new PrismaMariaDb(mysqlConnectionOptions());
-export const prisma = new PrismaClient({ adapter, log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'] });
+const binding = service.load().db;
+
+export const databaseUrl = binding.url;
+export const db = binding.client;
+export const orm = db.orm.public;
