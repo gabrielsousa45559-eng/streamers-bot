@@ -1,4 +1,4 @@
-import { ActionRowBuilder, AttachmentBuilder, ButtonInteraction, ChatInputCommandInteraction, ChannelType, Client, EmbedBuilder, Events, FileUploadBuilder, LabelBuilder, ModalBuilder, ModalSubmitInteraction, PermissionFlagsBits, TextInputBuilder, TextInputStyle, ButtonStyle } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonInteraction, ChatInputCommandInteraction, ChannelType, Client, ContainerBuilder, Events, FileUploadBuilder, LabelBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, MessageFlags, ModalBuilder, ModalSubmitInteraction, PermissionFlagsBits, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle, ThumbnailBuilder, ButtonStyle } from 'discord.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { dbPayload, dbResult, supabase } from '../db';
@@ -168,9 +168,26 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     if (!channel?.isTextBased() || channel.isDMBased()) return i.editReply(`Live não registrada: o canal de anúncios ${target} não foi encontrado ou não é um canal de texto acessível pelo bot.`);
     const result = await openLive(guildId, i.user.id, i.fields.getTextInputValue('name'), i.fields.getTextInputValue('city'), i.fields.getTextInputValue('title'), link);
     try {
+      const bannerPath = resolve('assets/banner-streamers-oficial.png');
+      const platform = new URL(result.live.link).hostname.replace(/^www\./, '');
+      const card = new ContainerBuilder()
+        .setAccentColor(0xf5b400)
+        .addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
+          new MediaGalleryItemBuilder().setURL('attachment://distrito-streamers-banner.png').setDescription('Distrito Streamers'),
+        ))
+        .addSectionComponents(new SectionBuilder()
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## 🔴 AO VIVO AGORA\n### ${result.live.title.slice(0, 180)}`))
+          .setThumbnailAccessory(new ThumbnailBuilder({ media: { url: i.user.displayAvatarURL() }, description: `Avatar de ${result.streamer.displayName}` })))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`🟣 <@${i.user.id}> começou uma transmissão na **${platform}**.\n🎮 **Streamer:** ${result.streamer.displayName}  ·  **ID na cidade:** ${result.streamer.cityId}\n🕒 Começou <t:${Math.floor(new Date(result.live.startedAt).getTime() / 1000)}:R>.`))
+        .addSeparatorComponents(new SeparatorBuilder().setDivider(true))
+        .addSectionComponents(new SectionBuilder()
+          .addTextDisplayComponents(new TextDisplayBuilder().setContent('Acompanhe a live agora pelo canal oficial do criador.'))
+          .setButtonAccessory(linkButton(result.live.link, 'Assistir agora', '▶️')))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('*ESTÚDIO STREAMER  ·  DISTRITO RP*'));
       const message = await channel.send({
-        embeds: [new EmbedBuilder().setColor(0xf00045).setTitle('🔴 AO VIVO AGORA').setDescription(`🟣 **${result.live.title}**\n\n<@${i.user.id}> está transmitindo!\n**Streamer:** ${result.streamer.displayName}\n**ID:** ${result.streamer.cityId}\n\nComeçou <t:${Math.floor(new Date(result.live.startedAt).getTime() / 1000)}:R>.`).setThumbnail(i.user.displayAvatarURL()).setFooter({ text: 'ESTÚDIO STREAMER • DISTRITO RP' })],
-        components: [new ActionRowBuilder<any>().addComponents(linkButton(result.live.link, 'Abrir transmissão', '▶️'))],
+        components: [card],
+        files: [new AttachmentBuilder(bannerPath, { name: 'distrito-streamers-banner.png' })],
+        flags: MessageFlags.IsComponentsV2,
         allowedMentions: { users: [i.user.id] },
       });
       await dbResult(supabase.from('live_sessions').update(dbPayload({ announcementChannelId: message.channelId, announcementMessageId: message.id })).eq('id', result.live.id));
