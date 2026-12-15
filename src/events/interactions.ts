@@ -11,7 +11,7 @@ import { setConfig, setGoals, setPanelText } from '../services/panels';
 import { panelTitles } from '../panels/content';
 import { publicPanelKinds, publishPanel } from '../panels/publish';
 
-const questions = ['Nome do Canal / Perfil', 'Plataforma principal (TikTok, YouTube, Twitch, Kick ou outra)', 'Link direto do canal', 'Idade real', 'Quantidade de seguidores/inscritos', 'ID na cidade (ou se ainda vai criar)', 'Há quanto tempo joga GTA RP e qual o foco do conteúdo?', '[RP — Metagaming] O que faria se o chat passasse informação privilegiada durante uma ação?', '[RP — Amor à Vida] Como reagiria sob a mira de uma arma em abordagem ou sequestro?', 'Por que quer representar a cidade e quantas vezes por semana costuma fazer live?', 'Foto do perfil (envie uma imagem como anexo)'];
+const questions = ['Nome do Canal / Perfil', 'Plataforma principal (TikTok, YouTube, Twitch, Kick ou outra)', 'Link direto do canal', 'Idade real', 'Quantidade de seguidores/inscritos', 'ID na cidade (ou se ainda vai criar)', 'Nome do personagem na cidade', 'Profissão do personagem na cidade', 'Há quanto tempo joga GTA RP e qual o foco do conteúdo?', '[RP — Metagaming] O que faria se o chat passasse informação privilegiada durante uma ação?', '[RP — Amor à Vida] Como reagiria sob a mira de uma arma em abordagem ou sequestro?', 'Por que quer representar a cidade e quantas vezes por semana costuma fazer live?', 'Foto do perfil (envie uma imagem como anexo)'];
 const DEFAULT_LIVE_ANNOUNCEMENTS_CHANNEL_ID = '1579548716472475851';
 const DEFAULT_FORM_APPROVED_CHANNEL_ID = '1578855415113060446';
 const DEFAULT_ABSENCE_LOG_CHANNEL_ID = '1582390737180434452';
@@ -19,6 +19,7 @@ const DEFAULT_ABSENCE_ROLE_ID = '1582390955531706409';
 const PREVIOUS_ABSENCE_ROLE_ID = '1578855413393268888';
 const DEFAULT_VOUCHER_ROLE_ID = '1578855413720289388';
 const PREVIOUS_VOUCHER_ROLE_ID = '1578855413720289380';
+const DEFAULT_GENERAL_STREAMER_ROLE_ID = '1578855413766557743';
 const forms = new Map<string, { id: string; answers: string[]; step: number; last: number }>();
 type Field = [string, string, TextInputStyle, boolean];
 const short = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Short, required];
@@ -67,13 +68,13 @@ async function sendFormDecisionDM(client: Client, userId: string, approved: bool
   if (art.image) card.setImage(art.image);
   const user = await client.users.fetch(userId); await user.send({ embeds: [card], files: art.files });
 }
-async function sendFormApprovalAnnouncement(client: Client, guildId: string, userId: string, displayName: string, category: string, level: string) {
+async function sendFormApprovalAnnouncement(client: Client, guildId: string, userId: string, displayName: string, profession: string, category: string, level: string) {
   const settings = await config(guildId);
   const channelId = (typeof settings.formApprovedChannelId === 'string' && settings.formApprovedChannelId)
     || process.env.CHANNEL_FORM_APPROVED_ID?.trim() || DEFAULT_FORM_APPROVED_CHANNEL_ID;
   const channel = await client.channels.fetch(channelId).catch(() => null);
   if (!channel?.isTextBased() || channel.isDMBased()) throw new Error(`Canal de aprovações ${channelId} não encontrado ou inacessível.`);
-  const art = decisionArt(); const card = embed('🎉 BOAS-VINDAS AO ESTÚDIO STREAMER!', `## Parabéns, <@${userId}>!\nSua inscrição foi aprovada e agora você faz parte do programa de criadores da **Distrito RP**.\n\n**Perfil:** ${displayName}\n**Categoria:** ${category}\n**Nível:** ${level.replace('_', ' ')}\n\nPrepare suas lives, acompanhe suas metas e conte novas histórias com a comunidade. Seja muito bem-vindo!`);
+  const art = decisionArt(); const card = embed('🎉 BOAS-VINDAS AO ESTÚDIO STREAMER!', `## Parabéns, <@${userId}>!\nSua inscrição foi aprovada e agora você faz parte do programa de criadores da **Distrito RP**.\n\n**Personagem:** ${displayName}\n**Profissão:** ${profession || 'Não informada'}\n**Categoria:** ${category}\n**Nível:** ${level.replace('_', ' ')}\n\nPrepare suas lives, acompanhe suas metas e conte novas histórias com a comunidade. Seja muito bem-vindo!`);
   if (art.image) card.setImage(art.image);
   await channel.send({ content: `<@${userId}>`, embeds: [card], files: art.files, allowedMentions: { users: [userId] } });
 }
@@ -84,7 +85,7 @@ async function sendConfiguredLog(client: Client, guildId: string, setting: strin
   if (channel?.isTextBased() && !channel.isDMBased()) await channel.send({ embeds: [message], allowedMentions: { parse: [] } });
 }
 function questionBanner() { const p = process.env.ASSET_FORM_BANNER_PATH; return p && !p.includes('[INSERIR') && existsSync(resolve(p)) ? [{ attachment: resolve(p), name: 'formulario.gif' }] : []; }
-async function askQuestion(client: Client, userId: string) { const run = forms.get(userId); if (!run) return; run.last = Date.now(); await (await client.users.fetch(userId)).send({ embeds: [embed(`FORMULÁRIO • ${run.step + 1}/${questions.length}`, `**${questions[run.step]}**${run.step === 10 ? '\n\nAnexe a imagem como arquivo.' : ''}\n\nVocê tem 10 minutos para responder. Digite **cancelar** para encerrar.`)] }); }
+async function askQuestion(client: Client, userId: string) { const run = forms.get(userId); if (!run) return; run.last = Date.now(); await (await client.users.fetch(userId)).send({ embeds: [embed(`FORMULÁRIO • ${run.step + 1}/${questions.length}`, `**${questions[run.step]}**${run.step === questions.length - 1 ? '\n\nAnexe a imagem como arquivo.' : ''}\n\nVocê tem 10 minutos para responder. Digite **cancelar** para encerrar.`)] }); }
 async function startForm(i: ButtonInteraction) {
   if (!i.guildId) return i.reply({ content: 'Abra este painel dentro do servidor.', ephemeral: true });
   if (forms.has(i.user.id)) return i.reply({ content: 'Você já tem um formulário em andamento na DM.', ephemeral: true });
@@ -180,18 +181,26 @@ async function handleButton(client: Client, i: ButtonInteraction) {
     const level = selectedLevel as StreamerLevel;
     if (!['LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'LEVEL_4'].includes(level)) return i.reply({ content: 'Selecione o botão do nível que a equipe aprovou.', ephemeral: true });
     const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', i.guildId!).eq('applicant_id', userId!).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle()); if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Este formulário já foi analisado.', ephemeral: true });
-    const answers = Array.isArray(pending.answers) ? pending.answers : []; const displayName = typeof answers[0] === 'string' ? answers[0] : 'Streamer';
-    const member = await i.client.guilds.fetch(i.guildId!).then(g => g.members.fetch(userId!)); await applyConfiguredStreamerRole(member, level, displayName);
+    const answers = Array.isArray(pending.answers) ? pending.answers : [];
+    // Legacy pending forms have 11 answers; new forms have 13, with the character name at index 6.
+    const displayName = answers.length >= questions.length && typeof answers[6] === 'string' ? answers[6] : typeof answers[0] === 'string' ? answers[0] : 'Streamer';
+    const profession = answers.length >= questions.length && typeof answers[7] === 'string' ? answers[7] : '';
+    const cityId = typeof answers[5] === 'string' ? answers[5] : '';
+    const nickname = /^\d+$/.test(cityId.trim()) ? `${displayName} | ${cityId.trim()}` : displayName;
+    const member = await i.client.guilds.fetch(i.guildId!).then(g => g.members.fetch(userId!));
+    await i.deferUpdate();
+    await applyConfiguredStreamerRole(member, level, displayName, cityId);
     const application = await decideApplication(i.guildId!, userId!, i.user.id, true, undefined, level);
     const category = ['LEVEL_1', 'LEVEL_2'].includes(level) ? 'Streamer Iniciante' : 'Criador de Conteúdo Veterano';
-    const nickname = `STREAMER ${level.slice(-1)} | ${displayName}`;
     const notices = await Promise.allSettled([
       sendFormDecisionDM(client, userId!, true, `Parabéns! Você foi aprovado como **${category} • ${level.replace('_', ' ')}**. Seu apelido no servidor foi atualizado para **${nickname}**. Acompanhe o painel de métricas para registrar suas lives e metas.`),
-      sendFormApprovalAnnouncement(client, i.guildId!, userId!, displayName, category, level),
+      sendFormApprovalAnnouncement(client, i.guildId!, userId!, displayName, profession, category, level),
     ]);
     const failed = notices.filter(result => result.status === 'rejected');
     if (failed.length) console.error('Falha ao enviar anúncio/DM de aprovação:', failed.map(result => result.status === 'rejected' ? result.reason : null));
-    await i.update({ embeds: [embed('✅ FORMULÁRIO APROVADO', `Candidato: <@${userId}>\nCategoria: **${category}**\nCargo: **${level.replace('_', ' ')}**\nApelido: **${nickname}**\nAnúncio de boas-vindas: ${notices[1]?.status === 'fulfilled' ? 'publicado' : 'falhou — confira o canal configurado'}\nResponsável: <@${i.user.id}>`)], components: [] }); return audit(i.guildId!, 'application.approved', i.user.id, application.id, { level, category, announcementChannelId: DEFAULT_FORM_APPROVED_CHANNEL_ID, notificationsFailed: failed.length });
+    await i.message.delete().catch(error => console.error('Não consegui remover o formulário decidido da fila:', error));
+    await i.followUp({ content: `Formulário de <@${userId}> aprovado como **${level.replace('_', ' ')}**. O anúncio foi ${notices[1]?.status === 'fulfilled' ? 'publicado na área de aprovados' : 'enviado com falha; confira o canal configurado'}.`, ephemeral: true });
+    return audit(i.guildId!, 'application.approved', i.user.id, application.id, { level, category, announcementChannelId: DEFAULT_FORM_APPROVED_CHANNEL_ID, generalRoleId: process.env.ROLE_STREAMER_GENERAL_ID?.trim() || DEFAULT_GENERAL_STREAMER_ROLE_ID, notificationsFailed: failed.length });
   }
   if (i.customId.startsWith('metric:approve:') || i.customId.startsWith('metric:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe avaliadora pode decidir.', ephemeral: true }); const [, action, id] = i.customId.split(':');
@@ -352,7 +361,7 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
   }
   if (i.customId.startsWith('form:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const userId = i.customId.split(':').at(-1)!, reason = i.fields.getTextInputValue('reason');
-    const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', guildId).eq('applicant_id', userId).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle()); if (!pending) return i.reply({ content: 'Formulário já analisado.', ephemeral: true }); const done = await decideApplication(guildId, userId, i.user.id, false, reason); await sendFormDecisionDM(client, userId, false, `Desta vez não foi possível aprovar sua inscrição. **Motivo informado pela equipe:** ${reason}\n\nNão desanime: revise os pontos acima, fortaleça seu perfil/conteúdo e tente novamente quando estiver pronto. A equipe terá prazer em analisar uma nova inscrição.`); await i.reply({ content: 'Candidato recebeu no privado uma mensagem de incentivo com o motivo da decisão.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const message = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await message?.edit({ embeds: [embed('❌ FORMULÁRIO NÃO APROVADO', `<@${userId}>\nMotivo enviado em privado: ${reason}`)], components: [] }); } return audit(guildId, 'application.rejected', i.user.id, done.id, { reason });
+    const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', guildId).eq('applicant_id', userId).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle()); if (!pending) return i.reply({ content: 'Formulário já analisado.', ephemeral: true }); const done = await decideApplication(guildId, userId, i.user.id, false, reason); await sendFormDecisionDM(client, userId, false, `Desta vez não foi possível aprovar sua inscrição. **Motivo informado pela equipe:** ${reason}\n\nNão desanime: revise os pontos acima, fortaleça seu perfil/conteúdo e tente novamente quando estiver pronto. A equipe terá prazer em analisar uma nova inscrição.`); await i.reply({ content: 'Candidato recebeu no privado uma mensagem de incentivo com o motivo da decisão.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const message = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await message?.delete().catch(error => console.error('Não consegui remover o formulário reprovado da fila:', error)); } return audit(guildId, 'application.rejected', i.user.id, done.id, { reason });
   }
   if (i.customId.startsWith('metric:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const id = i.customId.split(':').at(-1)!, reason = i.fields.getTextInputValue('reason'); const pending = await dbResult<any>(supabase.from('metric_submissions').select('*').eq('id', id).eq('status', 'PENDING').maybeSingle()); if (!pending) return i.reply({ content: 'Métrica já analisada.', ephemeral: true }); const done = await decideMetric(id, i.user.id, false, reason); await sendDM(client, done.streamer.discordId, '❌ MÉTRICA RECUSADA', `Motivo: ${reason}`); await i.reply({ content: 'Streamer notificado por DM.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const msg = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await msg?.edit({ embeds: [embed('❌ MÉTRICA RECUSADA', `<@${done.streamer.discordId}>\nMotivo: ${reason}`)], components: [] }); } return;
@@ -387,7 +396,7 @@ export function registerInteractions(client: Client) {
       if (run && message.channel.isDMBased()) {
         if (Date.now() - run.last > 600_000) { forms.delete(message.author.id); await dbResult(supabase.from('applications').delete().eq('id', run.id)); return message.reply('Formulário expirado. Abra o painel para iniciar novamente.'); }
         if (message.content.trim().toLowerCase() === 'cancelar') { forms.delete(message.author.id); await dbResult(supabase.from('applications').delete().eq('id', run.id)); return message.reply('Formulário cancelado.'); }
-        if (run.step === 10) { const file = message.attachments.find(a => a.contentType?.startsWith('image/')); if (!file) return message.reply('Anexe uma imagem de perfil.'); run.answers.push(file.url); }
+        if (run.step === questions.length - 1) { const file = message.attachments.find(a => a.contentType?.startsWith('image/')); if (!file) return message.reply('Anexe uma imagem de perfil.'); run.answers.push(file.url); }
         else { const answer = message.content.trim(); if (!answer) return message.reply('Escreva sua resposta.'); if (run.step === 2 && !validHttpUrl(answer)) return message.reply('Envie um link http(s) válido.'); run.answers.push(answer); }
         run.step++; if (run.step < questions.length) return askQuestion(client, message.author.id); await submitForm(client, env.DISCORD_GUILD_ID, message.author.id, run); return message.reply('✅ Formulário encaminhado para análise.');
       }

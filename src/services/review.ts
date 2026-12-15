@@ -11,7 +11,7 @@ export async function decideApplication(guildId: string, applicantId: string, re
   if (!updated) throw new Error('Este formulário já foi analisado.');
   if (approve) {
     const answers = Array.isArray(pending.answers) ? pending.answers : [];
-    const displayName = typeof answers[0] === 'string' ? answers[0].slice(0, 80) : undefined;
+    const displayName = (answers.length >= 13 && typeof answers[6] === 'string' ? answers[6] : answers[0])?.slice(0, 80);
     const cityId = typeof answers[5] === 'string' ? answers[5].slice(0, 80) : undefined;
     await dbResult(supabase.from('streamers').upsert(dbPayload({ guildId, discordId: applicantId, displayName, cityId, level, active: true, approvedAt: new Date() }), { onConflict: 'guild_id,discord_id' }).select('*').single());
   }
@@ -26,7 +26,7 @@ export async function decideMetric(messageId: string, reviewerId: string, approv
   return updated;
 }
 
-export async function applyConfiguredStreamerRole(member: GuildMember, level: StreamerLevel, displayName: string) {
+export async function applyConfiguredStreamerRole(member: GuildMember, level: StreamerLevel, displayName: string, cityId?: string) {
   const config = await dbResult<any>(supabase.from('guild_configs').select('*').eq('guild_id', member.guild.id).maybeSingle());
   const values = (config?.values ?? {}) as Record<string, unknown>;
   const roleKey: Record<StreamerLevel, string> = {
@@ -35,11 +35,13 @@ export async function applyConfiguredStreamerRole(member: GuildMember, level: St
   };
   const chosen = values[roleKey[level]];
   if (typeof chosen !== 'string' || !chosen) throw new Error(`Configure o cargo ${level.replace('_', ' ')} em /config cargo antes de aprovar.`);
+  const generalRoleId = process.env.ROLE_STREAMER_GENERAL_ID?.trim() || (typeof values.generalStreamerRoleId === 'string' ? values.generalStreamerRoleId : '1578855413766557743');
   const allRoleIds = ['streamerLevel1RoleId', 'streamerLevel2RoleId', 'streamerLevel3RoleId', 'streamerLevel4RoleId']
     .map(key => values[key]).filter((value): value is string => typeof value === 'string' && Boolean(value));
   const toRemove = allRoleIds.filter(id => id !== chosen && member.roles.cache.has(id));
   if (toRemove.length) await member.roles.remove(toRemove, 'Atualização do nível de streamer');
-  await member.roles.add(chosen, 'Formulário de streamer aprovado');
-  const levelNumber = level.slice(-1);
-  await member.setNickname(`STREAMER ${levelNumber} | ${displayName}`.slice(0, 32), 'Formulário de streamer aprovado');
+  await member.roles.add([chosen, generalRoleId], 'Formulário de streamer aprovado');
+  const numericCityId = cityId?.trim() && /^\d+$/.test(cityId.trim()) ? cityId.trim() : '';
+  const nickname = numericCityId ? `${displayName} | ${numericCityId}` : displayName;
+  await member.setNickname(nickname.slice(0, 32), 'Formulário de streamer aprovado');
 }
