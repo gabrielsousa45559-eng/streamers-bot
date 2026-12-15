@@ -159,16 +159,18 @@ async function handleTicket(i: ButtonInteraction) {
   if (typeof logId === 'string') {
     const log = await i.client.channels.fetch(logId).catch(() => null);
     if (log?.isTextBased() && !log.isDMBased()) {
-      await log.send({ embeds: [embed('🔒 TICKET ENCERRADO • TRANSCRIÇÃO COMPLETA', `**Protocolo:** ${ticket.id}\n**Canal:** #${i.channel.name} (<#${i.channel.id}>)\n**Tipo:** ${ticket.type === 'SUPPORT' ? 'Suporte' : 'Dúvidas'}\n**Solicitante:** <@${ticket.openerId}>\n**Atendente:** ${ticket.claimedById ? `<@${ticket.claimedById}>` : 'Não atribuído'}\n**Encerrado por:** <@${i.user.id}>\n**Mensagens exportadas:** ${transcript.messageCount}\n**Encerrado em:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nA conversa completa também está abaixo em texto legível. Os arquivos TXT e HTML ficam anexados para consulta e arquivamento.`)], files: [{ attachment: Buffer.from(transcript.text, 'utf8'), name: `${i.channel.name}-transcricao.txt` }, { attachment: transcript.buffer, name: `${i.channel.name}-transcricao.html` }], allowedMentions: { parse: [] } });
-      const chunks = splitTranscript(transcript.text);
-      for (let index = 0; index < chunks.length; index++) await log.send({ content: `**📄 TRANSCRIÇÃO • PARTE ${index + 1}/${chunks.length}**\n${chunks[index]}`, allowedMentions: { parse: [] } });
+      const closedAt = Math.floor(Date.now() / 1000);
+      const card = embed('🔒 ATENDIMENTO FINALIZADO', `**Protocolo**\n\`${ticket.id}\`\n\n**Solicitante**\n<@${ticket.openerId}>\n\n**Atendente**\n${ticket.claimedById ? `<@${ticket.claimedById}>` : 'Não atribuído'}\n\n**Tipo**\n${ticket.type === 'SUPPORT' ? '🛠️ Suporte' : '❔ Dúvidas'}\n\n**Conversa**\n${transcript.messageCount} mensagens • encerrado por <@${i.user.id}> em <t:${closedAt}:f>\n\n📥 A transcrição integral está anexada em TXT para baixar.`);
+      const logMessage = await log.send({ embeds: [card], files: [{ attachment: Buffer.from(transcript.text, 'utf8'), name: `${i.channel.name}-conversa-completa.txt` }], allowedMentions: { parse: [] } });
+      const transcriptUrl = logMessage.attachments.first()?.url;
+      if (transcriptUrl) await logMessage.edit({ embeds: [card.setDescription(`${card.data.description}\n\n[⬇️ Baixar a conversa completa (.txt)](${transcriptUrl})`)] }).catch(error => console.error('Não consegui inserir o link direto da transcrição no cartão:', error));
     }
   }
   await dbResult(supabase.from('tickets').update(dbPayload({ status: 'CLOSED', closedAt: new Date() })).eq('id', ticket.id)); await audit(i.guild.id, 'ticket.closed', i.user.id, ticket.id, { channelId: i.channel.id, openerId: ticket.openerId, claimedById: ticket.claimedById, type: ticket.type, transcriptMessages: transcript.messageCount }); await i.editReply('Ticket fechado. A transcrição completa e os dados do atendimento foram enviados ao canal de logs.');
   await i.channel.send({ embeds: [embed('🔒 TICKET ENCERRADO', 'Este canal será removido em alguns segundos.')] }); setTimeout(() => i.channel?.delete('Ticket encerrado').catch(() => undefined), 7_000);
 }
 
-async function makeTranscript(channel: import('discord.js').TextChannel): Promise<{ buffer: Buffer; text: string; messageCount: number }> {
+async function makeTranscript(channel: import('discord.js').TextChannel): Promise<{ text: string; messageCount: number }> {
   const messages = new Map<string, import('discord.js').Message>(); let before: string | undefined;
   while (true) {
     const page = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
@@ -182,33 +184,8 @@ async function makeTranscript(channel: import('discord.js').TextChannel): Promis
     const body = [`[${message.createdAt.toISOString()}] ${message.author.tag} (${message.author.id})`, message.content || '[sem texto]', ...message.embeds.flatMap(item => [item.title ? `Embed: ${item.title}` : '', item.description ?? '', ...item.fields.map(field => `${field.name}: ${field.value}`)].filter(Boolean)), ...[...message.attachments.values()].map(file => `Anexo: ${file.name ?? 'arquivo'} — ${file.url}`)];
     return body.join('\n');
   }).join('\n\n────────────────────────────────────────\n\n')}`;
-  const htmlRows = chronological.map(message => {
-    const body = escapeHtml(message.content || '');
-    const attachments = [...message.attachments.values()].map(file => `<li><a href="${escapeHtml(file.url)}">${escapeHtml(file.name ?? 'Anexo')}</a></li>`).join('');
-    const embeds = message.embeds.map(item => `<div class="embed"><strong>${escapeHtml(item.title ?? '')}</strong><br>${escapeHtml(item.description ?? '')}${item.fields.map(field => `<p><b>${escapeHtml(field.name)}</b><br>${escapeHtml(field.value)}</p>`).join('')}</div>`).join('');
-    return `<article><header><strong>${escapeHtml(message.author.tag)}</strong> <small>${escapeHtml(message.author.id)}</small> <time>${message.createdAt.toISOString()}</time></header><p>${body.replaceAll('\n', '<br>') || '<em>[sem texto]</em>'}</p>${attachments ? `<ul>${attachments}</ul>` : ''}${embeds}</article>`;
-  }).join('\n');
-  return { buffer: Buffer.from(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Transcrição ${escapeHtml(channel.name)}</title><style>body{font:15px system-ui;background:#111;color:#eee;max-width:900px;margin:2rem auto;padding:0 1rem}h1{color:#f5c400}article{padding:1rem;border-bottom:1px solid #333}header{display:flex;gap:.75rem;align-items:center}small,time{color:#aaa;font-size:12px}.embed{border-left:4px solid #f5b400;background:#1b1b1b;padding:1rem;white-space:pre-wrap}a{color:#ffd34e}img{max-width:100%}</style><h1>Transcrição • ${escapeHtml(channel.name)}</h1><p>${chronological.length} mensagens • exportado em ${new Date().toISOString()}</p>${htmlRows}</html>`, 'utf8'), text, messageCount: chronological.length };
+  return { text, messageCount: chronological.length };
 }
-function splitTranscript(text: string, limit = 1700) {
-  const chunks: string[] = []; let current = '';
-  for (const line of text.split('\n')) {
-    const parts: string[] = []; let part = '';
-    for (const character of Array.from(line)) {
-      if (part.length + character.length > limit) { parts.push(part); part = ''; }
-      part += character;
-    }
-    parts.push(part);
-    for (const part of parts) {
-      if (current && current.length + part.length + 1 > limit) { chunks.push(current); current = ''; }
-      current += `${current ? '\n' : ''}${part}`;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks.length ? chunks : ['[sem mensagens]'];
-}
-function escapeHtml(value: string) { return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!); }
-
 async function handleButton(client: Client, i: ButtonInteraction) {
   if (i.customId === 'form:start') return startForm(i);
   if (i.customId === 'live:start') return i.showModal(makeModal('live:submit', 'ESTOU ON • DISTRITO RP', [short('name', 'Nome de streamer'), short('city', 'ID na cidade'), short('link', 'Link da live'), short('title', 'Título da live')]));
