@@ -3,6 +3,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { dbPayload, dbResult, supabase } from '../db';
 import { env } from '../config';
 import { client } from '../bot/client';
+import { DateTime } from 'luxon';
+import { voucherEligibleMinutes } from '../services/streamers';
 
 const app = express(); app.disable('x-powered-by'); app.use(express.json({ limit: '1mb' }));
 function authorized(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -36,7 +38,9 @@ app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
     const now = new Date();
     const weekStart = new Date(now); weekStart.setUTCHours(0, 0, 0, 0); weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const [metrics, lives, absences, vouchers, config, weekRank, monthRank] = await Promise.all([
+    const voucherCycleStart = DateTime.now().setZone(env.TIMEZONE).startOf('month');
+    const voucherCycleEnd = voucherCycleStart.plus({ months: 1 });
+    const [metrics, lives, absences, vouchers, config, weekRank, monthRank, voucherMinutes] = await Promise.all([
       dbResult<any[]>(supabase.from('metric_submissions').select('*').eq('streamer_id', streamer.id).order('submitted_at', { ascending: false }).limit(500)),
       dbResult<any[]>(supabase.from('live_sessions').select('*').eq('streamer_id', streamer.id).order('started_at', { ascending: false }).limit(50)),
       dbResult<any[]>(supabase.from('absences').select('*').eq('streamer_id', streamer.id).eq('status', 'ACTIVE').order('created_at', { ascending: false }).limit(1)),
@@ -44,10 +48,12 @@ app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
       dbResult<any>(supabase.from('guild_configs').select('weekly_goal_minutes,monthly_goal_minutes,monthly_prize_minimum_minutes').eq('guild_id', guildId).maybeSingle()),
       getRanking(guildId, weekStart.toISOString(), now.toISOString()),
       getRanking(guildId, monthStart.toISOString(), now.toISOString()),
+      voucherEligibleMinutes(streamer.id, voucherCycleStart.toUTC().toJSDate(), voucherCycleEnd.toUTC().toJSDate()),
     ]);
     const approvedIn = (from: Date) => metrics.filter((row: any) => row.status === 'APPROVED' && new Date(row.submittedAt) >= from).reduce((sum: number, row: any) => sum + row.durationMinutes, 0);
     const rankFor = (rows: any[]) => rows.find((row: any) => row.streamerId === streamer.id)?.rank ?? null;
-    res.json({ ...streamer, metrics, lives, absences, vouchers, goals: { weeklyMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyMinutes: config?.monthlyGoalMinutes ?? 4320, prizeMinimumMinutes: config?.monthlyPrizeMinimumMinutes ?? 4320 }, progress: { weeklyApprovedMinutes: approvedIn(weekStart), monthlyApprovedMinutes: approvedIn(monthStart), approvedMinutes: metrics.filter((row: any) => row.status === 'APPROVED').reduce((sum: number, row: any) => sum + row.durationMinutes, 0) }, rankings: { weekly: rankFor(weekRank), monthly: rankFor(monthRank) } });
+    const voucherRequiredMinutes = voucherGoalMinutes(streamer.level);
+    res.json({ ...streamer, metrics, lives, absences, vouchers, goals: { weeklyMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyMinutes: config?.monthlyGoalMinutes ?? 4320, prizeMinimumMinutes: config?.monthlyPrizeMinimumMinutes ?? 4320 }, progress: { weeklyApprovedMinutes: approvedIn(weekStart), monthlyApprovedMinutes: approvedIn(monthStart), approvedMinutes: metrics.filter((row: any) => row.status === 'APPROVED').reduce((sum: number, row: any) => sum + row.durationMinutes, 0) }, voucherProgress: { cycle: voucherCycleStart.toFormat('yyyy-LL'), eligibleMinutes: voucherMinutes, requiredMinutes: voucherRequiredMinutes, remainingMinutes: voucherRequiredMinutes === null ? null : Math.max(0, voucherRequiredMinutes - voucherMinutes), reached: voucherRequiredMinutes !== null && voucherMinutes >= voucherRequiredMinutes }, rankings: { weekly: rankFor(weekRank), monthly: rankFor(monthRank) } });
   } catch (error) { next(error); }
 });
 
@@ -64,21 +70,39 @@ app.get('/api/v1/staff/streamers', async (req, res, next) => {
     const now = new Date();
     const weekStart = new Date(now); weekStart.setUTCHours(0, 0, 0, 0); weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const voucherCycleStart = DateTime.now().setZone(env.TIMEZONE).startOf('month');
+    const voucherCycleEnd = voucherCycleStart.plus({ months: 1 });
     const [streamers, metrics, config] = await Promise.all([
       dbResult<any[]>(supabase.from('streamers').select('*').eq('guild_id', guildId).order('level', { ascending: false }).order('display_name', { ascending: true }).limit(2000)),
-      dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,status,duration_minutes,submitted_at,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).gte('submitted_at', monthStart.toISOString()).limit(10000)),
+      dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,status,duration_minutes,submitted_at,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).gte('submitted_at', monthStart.toISOString()).lt('submitted_at', voucherCycleEnd.toUTC().toISO()).limit(10000)),
       dbResult<any>(supabase.from('guild_configs').select('weekly_goal_minutes,monthly_goal_minutes').eq('guild_id', guildId).maybeSingle()),
     ]);
+    const dateForVoucher = new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
     const level = String(req.query.level ?? '');
     const filtered = level && ['LEVEL_1','LEVEL_2','LEVEL_3','LEVEL_4','UNASSIGNED'].includes(level) ? streamers.filter((row: any) => level === 'UNASSIGNED' ? !row.level : row.level === level) : streamers;
     res.json(filtered.map((streamer: any) => {
       const own = metrics.filter((row: any) => row.streamerId === streamer.id);
       const approved = own.filter((row: any) => row.status === 'APPROVED');
       const sum = (from: Date) => approved.filter((row: any) => new Date(row.submittedAt) >= from).reduce((total: number, row: any) => total + row.durationMinutes, 0);
-      return { ...streamer, weeklyApprovedMinutes: sum(weekStart), monthlyApprovedMinutes: sum(monthStart), pendingMetrics: own.filter((row: any) => row.status === 'PENDING').length, weeklyGoalMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyGoalMinutes: config?.monthlyGoalMinutes ?? 4320 };
+      const dailyVoucherMinutes = new Map<string, number>();
+      for (const row of approved) {
+        const submittedAt = new Date(row.submittedAt);
+        if (submittedAt < voucherCycleStart.toUTC().toJSDate()) continue;
+        const day = dateForVoucher.format(submittedAt);
+        dailyVoucherMinutes.set(day, (dailyVoucherMinutes.get(day) ?? 0) + (Number(row.durationMinutes) || 0));
+      }
+      const monthlyVoucherEligibleMinutes = [...dailyVoucherMinutes.values()].reduce((total, minutes) => total + (minutes >= 120 ? 120 : 0), 0);
+      const monthlyVoucherRequiredMinutes = voucherGoalMinutes(streamer.level);
+      return { ...streamer, weeklyApprovedMinutes: sum(weekStart), monthlyApprovedMinutes: sum(monthStart), pendingMetrics: own.filter((row: any) => row.status === 'PENDING').length, weeklyGoalMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyGoalMinutes: config?.monthlyGoalMinutes ?? 4320, monthlyVoucherEligibleMinutes, monthlyVoucherRequiredMinutes, monthlyVoucherRemainingMinutes: monthlyVoucherRequiredMinutes === null ? null : Math.max(0, monthlyVoucherRequiredMinutes - monthlyVoucherEligibleMinutes), monthlyVoucherReached: monthlyVoucherRequiredMinutes !== null && monthlyVoucherEligibleMinutes >= monthlyVoucherRequiredMinutes };
     }));
   } catch (error) { next(error); }
 });
+
+function voucherGoalMinutes(level: unknown): number | null {
+  if (level === 'LEVEL_1' || level === 'LEVEL_2') return 35 * 60;
+  if (level === 'LEVEL_3' || level === 'LEVEL_4') return 48 * 60;
+  return null;
+}
 
 app.patch('/api/v1/staff/streamers/:id', async (req, res, next) => {
   try {
