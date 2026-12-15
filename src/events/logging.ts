@@ -3,11 +3,25 @@ import { dbPayload, dbResult, supabase } from '../db';
 import { embed } from '../lib/ui';
 
 export function registerLogging(client: Client) {
-  client.on(Events.GuildMemberAdd, async member => { await write(member.guild.id, 'member.join', null, member.id); await send(member.guild.id, 'joinLogChannelId', embed('📥 NOVO MEMBRO', `${member} entrou no servidor.\nConta criada: <t:${Math.floor(member.user.createdTimestamp / 1000)}:R>`)); });
-  client.on(Events.GuildMemberRemove, async member => { await write(member.guild.id, 'member.leave', null, member.id); await send(member.guild.id, 'leaveLogChannelId', embed('📤 MEMBRO SAIU', `<@${member.id}> saiu do servidor.`)); });
+  client.on(Events.GuildMemberAdd, async member => {
+    const card = embed('📥 NOVO MEMBRO', `**Conta:** ${member.user.tag} (<@${member.id}>)\n**ID Discord:** \`${member.id}\`\n**Conta criada:** <t:${Math.floor(member.user.createdTimestamp / 1000)}:F> (<t:${Math.floor(member.user.createdTimestamp / 1000)}:R>)\n**Entrou no servidor:** <t:${Math.floor(Date.now() / 1000)}:F>`);
+    await write(member.guild.id, 'member.join', null, member.id, { username: member.user.tag, createdAt: member.user.createdAt.toISOString() });
+    await send(member.guild.id, 'joinLogChannelId', card);
+  });
+  client.on(Events.GuildMemberRemove, async member => {
+    const joined = member.joinedAt ? Math.floor(member.joinedAt.getTime() / 1000) : null;
+    const accountAge = Math.floor(member.user.createdTimestamp / 1000);
+    const card = embed('📤 MEMBRO SAIU DO SERVIDOR', `**Membro:** ${member.user.tag} (<@${member.id}>)\n**ID Discord:** \`${member.id}\`\n**Tempo no servidor:** ${joined ? `<t:${joined}:R> (desde <t:${joined}:F>)` : 'Não disponível'}\n**Conta criada:** <t:${accountAge}:F> (<t:${accountAge}:R>)\n**Cargos ao sair:** ${member.roles.cache.filter(role => role.id !== member.guild.id).map(role => `<@&${role.id}>`).join(', ') || 'Nenhum cargo visível'}\n**Saída registrada:** <t:${Math.floor(Date.now() / 1000)}:F>`);
+    await write(member.guild.id, 'member.leave', null, member.id, { username: member.user.tag, joinedAt: member.joinedAt?.toISOString() ?? null, roleIds: member.roles.cache.filter(role => role.id !== member.guild.id).map(role => role.id) });
+    await send(member.guild.id, 'leaveLogChannelId', card);
+  });
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     const added = newMember.roles.cache.filter(role => !oldMember.roles.cache.has(role.id)); const removed = oldMember.roles.cache.filter(role => !newMember.roles.cache.has(role.id));
-    if (added.size || removed.size) await write(newMember.guild.id, 'member.roles.updated', newMember.id, newMember.id, { added: [...added.keys()], removed: [...removed.keys()] });
+    if (added.size || removed.size) {
+      const descriptions = [added.size ? `**Adicionados:** ${[...added.values()].map(role => `<@&${role.id}>`).join(', ')}` : '', removed.size ? `**Removidos:** ${[...removed.values()].map(role => `<@&${role.id}>`).join(', ')}` : ''].filter(Boolean).join('\n');
+      await write(newMember.guild.id, 'member.roles.updated', newMember.id, newMember.id, { added: [...added.keys()], removed: [...removed.keys()] });
+      await send(newMember.guild.id, 'botLogChannelId', embed('🛡️ CARGOS ATUALIZADOS', `**Membro:** <@${newMember.id}>\n${descriptions}\n**Alteração registrada:** <t:${Math.floor(Date.now() / 1000)}:F>`));
+    }
   });
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     if (oldMember.premiumSinceTimestamp !== newMember.premiumSinceTimestamp && newMember.premiumSinceTimestamp) await send(newMember.guild.id, 'boostLogChannelId', embed('🚀 BOOST DO SERVIDOR', `<@${newMember.id}> impulsionou o servidor.`));
@@ -32,5 +46,5 @@ async function send(guildId: string, setting: string, message: ReturnType<typeof
   const config = record?.values as Record<string, unknown> | undefined;
   const id = config?.[setting]; if (typeof id !== 'string') return;
   const { client } = await import('../bot/client'); const channel = await client.channels.fetch(id).catch(() => null);
-  if (channel?.isTextBased() && !channel.isDMBased()) await channel.send({ embeds: [message] }).catch(() => undefined);
+  if (channel?.isTextBased() && !channel.isDMBased()) await channel.send({ embeds: [message], allowedMentions: { parse: [] } }).catch(() => undefined);
 }

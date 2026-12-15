@@ -13,6 +13,7 @@ export async function setPanelText(guildId: string, kind: PublicPanelKind, title
 }
 
 export async function setGoals(guildId: string, weeklyHours: number, monthlyHours: number, prizeHours: number) {
+  const current = await dbResult<any>(supabase.from('guild_configs').select('values').eq('guild_id', guildId).maybeSingle());
   const values = { weeklyGoalMinutes: Math.round(weeklyHours * 60), monthlyGoalMinutes: Math.round(monthlyHours * 60), monthlyPrizeMinimumMinutes: Math.round(prizeHours * 60) };
-  return dbResult<any>(supabase.from('guild_configs').upsert(dbPayload({ guildId, values: {}, ...values, updatedAt: new Date() }), { onConflict: 'guild_id' }).select('*').single());
+  return dbResult<any>(supabase.from('guild_configs').upsert(dbPayload({ guildId, values: current?.values ?? {}, ...values, updatedAt: new Date() }), { onConflict: 'guild_id' }).select('*').single());
 }

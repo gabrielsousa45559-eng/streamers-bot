@@ -1,10 +1,11 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonInteraction, ChatInputCommandInteraction, ChannelType, Client, ContainerBuilder, Events, FileUploadBuilder, LabelBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, MessageFlags, ModalBuilder, ModalSubmitInteraction, PermissionFlagsBits, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle, ThumbnailBuilder, ButtonStyle } from 'discord.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { DateTime } from 'luxon';
 import { dbPayload, dbResult, supabase } from '../db';
 import { env } from '../config';
 import { button, embed, linkButton, validHttpUrl } from '../lib/ui';
-import { finishLive, getOrCreateStreamer, leaderboard, openLive, periodMinutes } from '../services/streamers';
+import { finishLive, getOrCreateStreamer, leaderboard, openLive, periodMinutes, voucherEligibleMinutes } from '../services/streamers';
 import { applyConfiguredStreamerRole, decideApplication, decideMetric, type StreamerLevel } from '../services/review';
 import { setConfig, setGoals, setPanelText } from '../services/panels';
 import { panelTitles } from '../panels/content';
@@ -12,6 +13,12 @@ import { publicPanelKinds, publishPanel } from '../panels/publish';
 
 const questions = ['Nome do Canal / Perfil', 'Plataforma principal (TikTok, YouTube, Twitch, Kick ou outra)', 'Link direto do canal', 'Idade real', 'Quantidade de seguidores/inscritos', 'ID na cidade (ou se ainda vai criar)', 'Há quanto tempo joga GTA RP e qual o foco do conteúdo?', '[RP — Metagaming] O que faria se o chat passasse informação privilegiada durante uma ação?', '[RP — Amor à Vida] Como reagiria sob a mira de uma arma em abordagem ou sequestro?', 'Por que quer representar a cidade e quantas vezes por semana costuma fazer live?', 'Foto do perfil (envie uma imagem como anexo)'];
 const DEFAULT_LIVE_ANNOUNCEMENTS_CHANNEL_ID = '1579548716472475851';
+const DEFAULT_FORM_APPROVED_CHANNEL_ID = '1578855415113060446';
+const DEFAULT_ABSENCE_LOG_CHANNEL_ID = '1582390737180434452';
+const DEFAULT_ABSENCE_ROLE_ID = '1582390955531706409';
+const PREVIOUS_ABSENCE_ROLE_ID = '1578855413393268888';
+const DEFAULT_VOUCHER_ROLE_ID = '1578855413720289388';
+const PREVIOUS_VOUCHER_ROLE_ID = '1578855413720289380';
 const forms = new Map<string, { id: string; answers: string[]; step: number; last: number }>();
 type Field = [string, string, TextInputStyle, boolean];
 const short = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Short, required];
@@ -32,7 +39,19 @@ async function isReviewer(i: ButtonInteraction | ModalSubmitInteraction) {
   const roleId = (await config(i.guildId)).reviewerRoleId;
   return typeof roleId === 'string' && 'cache' in i.member.roles && i.member.roles.cache.has(roleId);
 }
-async function audit(guildId: string, action: string, actorId?: string, subjectId?: string, details?: object) { await dbResult(supabase.from('audit_logs').insert(dbPayload({ guildId, action, actorId, subjectId, details }))); }
+async function audit(guildId: string, action: string, actorId?: string, subjectId?: string, details?: object) {
+  await dbResult(supabase.from('audit_logs').insert(dbPayload({ guildId, action, actorId, subjectId, details })));
+  const labels: Record<string, string> = {
+    'application.submitted': 'Formulário recebido para análise', 'application.approved': 'Formulário aprovado e nível atribuído', 'application.rejected': 'Formulário reprovado; motivo enviado ao candidato',
+    'metric.submitted': 'Métrica e comprovante enviados à fila de aprovação', 'metric.approved': 'Métrica aprovada e somada às metas/ranking', 'metric.rejected': 'Métrica recusada; motivo enviado ao streamer',
+    'absence.started': 'Ausência registrada e cargo aplicado', 'absence.ended': 'Ausência encerrada e cargo removido',
+    'live.started': 'Live iniciada e anúncio publicado', 'live.ended': 'Live encerrada',
+    'ticket.opened.support': 'Ticket de suporte aberto', 'ticket.opened.questions': 'Ticket de dúvidas aberto', 'ticket.claimed': 'Ticket assumido por staff', 'ticket.member_added': 'Membro adicionado ao ticket', 'ticket.closed': 'Ticket encerrado e transcrição exportada',
+  };
+  const detailText = details ? `\n**Detalhes:** \`${JSON.stringify(details).slice(0, 900)}\`` : '';
+  const subject = subjectId ? (/^\d{17,20}$/.test(subjectId) ? `<@${subjectId}> (\`${subjectId}\`)` : `\`${subjectId}\``) : '—';
+  await sendConfiguredLog((await import('../bot/client')).client, guildId, 'botLogChannelId', embed(`📋 ${labels[action] ?? action}`, `**Ação:** ${action}\n**Responsável:** ${actorId ? `<@${actorId}>` : 'Sistema'}\n**Alvo/registro:** ${subject}${detailText}`)).catch(error => console.error('Falha ao publicar log de auditoria:', error));
+}
 async function reviewChannel(guildId: string, setting: string) {
   const id = (await config(guildId))[setting];
   if (typeof id !== 'string') throw new Error(`Configure ${setting} com /config canal antes de usar este painel.`);
@@ -41,6 +60,29 @@ async function reviewChannel(guildId: string, setting: string) {
   return channel;
 }
 async function sendDM(client: Client, userId: string, title: string, body: string) { const user = await client.users.fetch(userId); await user.send({ embeds: [embed(title, body)] }); }
+function decisionArt() { const configured = process.env.ASSET_FORM_BANNER_PATH?.trim(); const candidate = configured ? resolve(configured) : ''; const path = candidate && existsSync(candidate) ? candidate : resolve('assets/painel-formulario.png'); return existsSync(path) ? { files: [new AttachmentBuilder(path, { name: 'distrito-formulario.png' })], image: 'attachment://distrito-formulario.png' } : { files: [], image: undefined }; }
+async function sendFormDecisionDM(client: Client, userId: string, approved: boolean, body: string) {
+  const art = decisionArt();
+  const card = embed(approved ? '🎉 FORMULÁRIO APROVADO' : '💛 SUA JORNADA CONTINUA', body);
+  if (art.image) card.setImage(art.image);
+  const user = await client.users.fetch(userId); await user.send({ embeds: [card], files: art.files });
+}
+async function sendFormApprovalAnnouncement(client: Client, guildId: string, userId: string, displayName: string, category: string, level: string) {
+  const settings = await config(guildId);
+  const channelId = (typeof settings.formApprovedChannelId === 'string' && settings.formApprovedChannelId)
+    || process.env.CHANNEL_FORM_APPROVED_ID?.trim() || DEFAULT_FORM_APPROVED_CHANNEL_ID;
+  const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased() || channel.isDMBased()) throw new Error(`Canal de aprovações ${channelId} não encontrado ou inacessível.`);
+  const art = decisionArt(); const card = embed('🎉 BOAS-VINDAS AO ESTÚDIO STREAMER!', `## Parabéns, <@${userId}>!\nSua inscrição foi aprovada e agora você faz parte do programa de criadores da **Distrito RP**.\n\n**Perfil:** ${displayName}\n**Categoria:** ${category}\n**Nível:** ${level.replace('_', ' ')}\n\nPrepare suas lives, acompanhe suas metas e conte novas histórias com a comunidade. Seja muito bem-vindo!`);
+  if (art.image) card.setImage(art.image);
+  await channel.send({ content: `<@${userId}>`, embeds: [card], files: art.files, allowedMentions: { users: [userId] } });
+}
+async function sendConfiguredLog(client: Client, guildId: string, setting: string, message: ReturnType<typeof embed>) {
+  const settings = await config(guildId); const id = settings[setting];
+  if (typeof id !== 'string') return;
+  const channel = await client.channels.fetch(id).catch(() => null);
+  if (channel?.isTextBased() && !channel.isDMBased()) await channel.send({ embeds: [message], allowedMentions: { parse: [] } });
+}
 function questionBanner() { const p = process.env.ASSET_FORM_BANNER_PATH; return p && !p.includes('[INSERIR') && existsSync(resolve(p)) ? [{ attachment: resolve(p), name: 'formulario.gif' }] : []; }
 async function askQuestion(client: Client, userId: string) { const run = forms.get(userId); if (!run) return; run.last = Date.now(); await (await client.users.fetch(userId)).send({ embeds: [embed(`FORMULÁRIO • ${run.step + 1}/${questions.length}`, `**${questions[run.step]}**${run.step === 10 ? '\n\nAnexe a imagem como arquivo.' : ''}\n\nVocê tem 10 minutos para responder. Digite **cancelar** para encerrar.`)] }); }
 async function startForm(i: ButtonInteraction) {
@@ -64,14 +106,19 @@ async function submitForm(client: Client, guildId: string, userId: string, run: 
   await sendDM(client, userId, '✅ FORMULÁRIO ENVIADO', 'Sua inscrição foi encaminhada para avaliação. Você receberá a decisão por DM.');
   await audit(guildId, 'application.submitted', userId, app.id);
 }
-function bounds(period: 'week' | 'month') { const now = new Date(); const from = period === 'week' ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)) : new Date(now.getFullYear(), now.getMonth(), 1); from.setHours(0, 0, 0, 0); const until = period === 'week' ? new Date(from.getTime() + 7 * 86400000) : new Date(now.getFullYear(), now.getMonth() + 1, 1); return { from, until }; }
+function bounds(period: 'week' | 'month') { const now = DateTime.now().setZone(env.TIMEZONE); const start = period === 'week' ? now.startOf('week') : now.startOf('month'); const end = period === 'week' ? start.plus({ weeks: 1 }) : start.plus({ months: 1 }); return { from: start.toUTC().toJSDate(), until: end.toUTC().toJSDate() }; }
+function voucherMinimumMinutes(level: unknown) { return level === 'LEVEL_1' || level === 'LEVEL_2' ? 35 * 60 : level === 'LEVEL_3' || level === 'LEVEL_4' ? 48 * 60 : null; }
+function durationLabel(minutes: number) { return `${Math.floor(minutes / 60)}h ${minutes % 60}min`; }
 async function showRanking(i: ButtonInteraction) { const w = bounds('week'), m = bounds('month'); const [weekly, monthly] = await Promise.all([leaderboard(w.from, w.until), leaderboard(m.from, m.until)]); const list = (rows: typeof weekly) => rows.length ? rows.map((x, n) => `**${n + 1}.** ${x.streamer.displayName ?? ''} <@${x.streamer.discordId}> — **${(x.minutes / 60).toFixed(1)}h**`).join('\n') : '_Ainda sem métricas aprovadas._'; return i.reply({ embeds: [embed('🏆 RANKING DE STREAMERS', `**SEMANA**\n${list(weekly)}\n\n**MÊS**\n${list(monthly)}`)], ephemeral: true }); }
 async function sendApprovedMetric(client: Client, guildId: string, item: Awaited<ReturnType<typeof decideMetric>>) {
   const id = (await config(guildId)).metricApprovedChannelId; if (typeof id !== 'string') return;
   const channel = await client.channels.fetch(id).catch(() => null); if (!channel?.isTextBased() || channel.isDMBased()) return;
-  const w = bounds('week'), m = bounds('month'); const [week, month, goal] = await Promise.all([periodMinutes(item.streamerId, w.from, w.until), periodMinutes(item.streamerId, m.from, m.until), dbResult<any>(supabase.from('guild_configs').select('*').eq('guild_id', guildId).maybeSingle())]);
-  const total = week, target = goal?.weeklyGoalMinutes ?? 1080;
-  await channel.send({ embeds: [embed('📊 MÉTRICA APROVADA', `**Streamer:** <@${item.streamer.discordId}>\n**Nome:** ${item.displayName}\n**ID:** ${item.cityId}\n**Aprovadas agora:** ${Math.floor(item.durationMinutes / 60)}h ${item.durationMinutes % 60}min\n**Total semanal:** ${(total / 60).toFixed(1)}h / ${(target / 60).toFixed(1)}h\n**Total mensal:** ${(month / 60).toFixed(1)}h\n${total >= target ? '✅ **Meta semanal alcançada!**' : `Faltam **${((target - total) / 60).toFixed(1)}h** para a meta semanal.`}`)] });
+  const w = bounds('week'), m = bounds('month'); const [week, month, goal, voucherMinutes] = await Promise.all([periodMinutes(item.streamerId, w.from, w.until), periodMinutes(item.streamerId, m.from, m.until), dbResult<any>(supabase.from('guild_configs').select('*').eq('guild_id', guildId).maybeSingle()), voucherEligibleMinutes(item.streamerId, m.from, m.until)]);
+  const weeklyGoal = goal?.weeklyGoalMinutes ?? 1080, monthlyGoal = goal?.monthlyGoalMinutes ?? 4320;
+  const duration = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}min`;
+  const remaining = (target: number, current: number) => current >= target ? '✅ Meta concluída' : `Faltam **${duration(target - current)}**`;
+  const card = embed('📊 MÉTRICA APROVADA • ACOMPANHAMENTO', `**Criador:** <@${item.streamer.discordId}>\n**Perfil:** ${item.displayName} • ID ${item.cityId}\n\n**Enviado agora:** ${duration(item.durationMinutes)}\n**Semana:** ${duration(week)} / ${duration(weeklyGoal)} — ${remaining(weeklyGoal, week)}\n**Mês:** ${duration(month)} / ${duration(monthlyGoal)} — ${remaining(monthlyGoal, month)}\n**Voucher neste mês:** ${duration(voucherMinutes)} elegíveis (no máximo 2h por dia; o dia precisa somar ao menos 2h)\n\nAs horas aprovadas integralmente contam para o ranking do site; o limite diário afeta somente o voucher.`);
+  await channel.send({ embeds: [card], allowedMentions: { users: [item.streamer.discordId] } });
 }
 
 async function openTicket(i: ButtonInteraction, type: 'SUPPORT' | 'QUESTIONS') {
@@ -82,30 +129,38 @@ async function openTicket(i: ButtonInteraction, type: 'SUPPORT' | 'QUESTIONS') {
   if (typeof settings.reviewerRoleId === 'string') permissions.push({ id: settings.reviewerRoleId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
   const channel = await i.guild.channels.create({ name: `ticket-${type === 'SUPPORT' ? 'suporte' : 'duvidas'}-${i.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 95), type: ChannelType.GuildText, parent: settings.ticketCategoryId, permissionOverwrites: permissions });
   const ticket = await dbResult<any>(supabase.from('tickets').insert(dbPayload({ guildId: i.guild.id, channelId: channel.id, openerId: i.user.id, type })).select('*').single());
-  await channel.send({ content: `<@${i.user.id}>`, embeds: [embed(type === 'SUPPORT' ? '🛠️ SUPORTE' : '❔ DÚVIDAS', 'Descreva seu pedido aqui. A equipe continuará neste canal privado.')], components: [new ActionRowBuilder<any>().addComponents(button('ticket:claim', 'Assumir', ButtonStyle.Primary, '🙋'), button('ticket:add', 'Adicionar Membro', ButtonStyle.Secondary, '➕'), button('ticket:close', 'Fechar Ticket', ButtonStyle.Danger, '🔒'))], allowedMentions: { users: [i.user.id] } });
-  await i.reply({ content: `Atendimento criado: ${channel}`, ephemeral: true }); await audit(i.guild.id, `ticket.opened.${ticket.type.toLowerCase()}`, i.user.id, channel.id);
+  await channel.send({ content: `<@${i.user.id}>`, embeds: [embed(type === 'SUPPORT' ? '🛠️ SUPORTE' : '❔ DÚVIDAS', `**Protocolo:** ${ticket.id}\n**Solicitante:** <@${i.user.id}>\nDescreva seu pedido com o máximo de detalhes. A equipe continuará neste canal privado. Ao encerrar, o histórico completo será enviado ao canal de logs.`)], components: [new ActionRowBuilder<any>().addComponents(button('ticket:claim', 'Assumir', ButtonStyle.Primary, '🙋'), button('ticket:add', 'Adicionar Membro', ButtonStyle.Secondary, '➕'), button('ticket:close', 'Fechar Ticket', ButtonStyle.Danger, '🔒'))], allowedMentions: { users: [i.user.id] } });
+  await i.reply({ content: `Atendimento criado: ${channel}`, ephemeral: true }); await audit(i.guild.id, `ticket.opened.${ticket.type.toLowerCase()}`, i.user.id, channel.id, { ticketId: ticket.id, openerId: i.user.id, type: ticket.type, channelId: channel.id });
 }
 async function handleTicket(i: ButtonInteraction) {
   if (!i.guild || !i.channel || i.channel.type !== ChannelType.GuildText) return i.reply({ content: 'Este botão é para ser usado dentro de um ticket.', ephemeral: true });
   const ticket = await dbResult<any>(supabase.from('tickets').select('*').eq('channel_id', i.channel.id).maybeSingle()); if (!ticket || ticket.status !== 'OPEN') return i.reply({ content: 'Ticket indisponível ou fechado.', ephemeral: true });
-  if (i.customId === 'ticket:claim') { if (!await isReviewer(i)) return i.reply({ content: 'Somente a equipe pode assumir o ticket.', ephemeral: true }); await dbResult(supabase.from('tickets').update({ claimed_by_id: i.user.id }).eq('id', ticket.id)); return i.reply({ embeds: [embed('🙋 ATENDIMENTO ASSUMIDO', `<@${i.user.id}> assumiu o atendimento.`)] }); }
+  if (i.customId === 'ticket:claim') { if (!await isReviewer(i)) return i.reply({ content: 'Somente a equipe pode assumir o ticket.', ephemeral: true }); await dbResult(supabase.from('tickets').update({ claimed_by_id: i.user.id }).eq('id', ticket.id)); await audit(i.guild.id, 'ticket.claimed', i.user.id, ticket.id, { channelId: i.channel.id, openerId: ticket.openerId, type: ticket.type }); return i.reply({ embeds: [embed('🙋 ATENDIMENTO ASSUMIDO', `<@${i.user.id}> assumiu o ticket de <@${ticket.openerId}>.\n**Tipo:** ${ticket.type === 'SUPPORT' ? 'Suporte' : 'Dúvidas'}\n**Canal:** <#${i.channel.id}>`)] }); }
   if (i.customId === 'ticket:add') { if (!await isReviewer(i)) return i.reply({ content: 'Somente a equipe pode adicionar pessoas.', ephemeral: true }); return i.showModal(makeModal('ticket:add-member', 'ADICIONAR MEMBRO', [short('id', 'ID Discord do membro')])); }
   if (i.user.id !== ticket.openerId && !await isReviewer(i)) return i.reply({ content: 'Só a pessoa que abriu o ticket ou a equipe pode fechar.', ephemeral: true });
   await i.deferReply({ ephemeral: true }); const transcript = await makeTranscript(i.channel);
-  const logId = (await config(i.guild.id)).ticketLogChannelId; if (typeof logId === 'string') { const log = await i.client.channels.fetch(logId).catch(() => null); if (log?.isTextBased() && !log.isDMBased()) await log.send({ embeds: [embed('🔒 TICKET ENCERRADO', `Canal: #${i.channel.name}\nAutor: <@${ticket.openerId}>\nPor: <@${i.user.id}>`)], files: [{ attachment: transcript, name: `${i.channel.name}.html` }] }); }
-  await dbResult(supabase.from('tickets').update(dbPayload({ status: 'CLOSED', closedAt: new Date() })).eq('id', ticket.id)); await i.editReply('Ticket fechado e transcript enviado ao canal de registro.');
+  const logId = (await config(i.guild.id)).ticketLogChannelId; if (typeof logId === 'string') { const log = await i.client.channels.fetch(logId).catch(() => null); if (log?.isTextBased() && !log.isDMBased()) await log.send({ embeds: [embed('🔒 TICKET ENCERRADO • TRANSCRIÇÃO', `**Protocolo:** ${ticket.id}\n**Canal:** #${i.channel.name} (<#${i.channel.id}>)\n**Tipo:** ${ticket.type === 'SUPPORT' ? 'Suporte' : 'Dúvidas'}\n**Solicitante:** <@${ticket.openerId}>\n**Atendente:** ${ticket.claimedById ? `<@${ticket.claimedById}>` : 'Não atribuído'}\n**Encerrado por:** <@${i.user.id}>\n**Mensagens exportadas:** ${transcript.messageCount}\n**Encerrado em:** <t:${Math.floor(Date.now() / 1000)}:F>\n\nA transcrição HTML completa está anexada abaixo.`)], files: [{ attachment: transcript.buffer, name: `${i.channel.name}-transcricao.html` }], allowedMentions: { parse: [] } }); }
+  await dbResult(supabase.from('tickets').update(dbPayload({ status: 'CLOSED', closedAt: new Date() })).eq('id', ticket.id)); await audit(i.guild.id, 'ticket.closed', i.user.id, ticket.id, { channelId: i.channel.id, openerId: ticket.openerId, claimedById: ticket.claimedById, type: ticket.type, transcriptMessages: transcript.messageCount }); await i.editReply('Ticket fechado. A transcrição completa e os dados do atendimento foram enviados ao canal de logs.');
   await i.channel.send({ embeds: [embed('🔒 TICKET ENCERRADO', 'Este canal será removido em alguns segundos.')] }); setTimeout(() => i.channel?.delete('Ticket encerrado').catch(() => undefined), 7_000);
 }
 
-async function makeTranscript(channel: import('discord.js').TextChannel): Promise<Buffer> {
-  const messages = await channel.messages.fetch({ limit: 100 });
-  const rows = [...messages.values()].reverse().map(message => {
+async function makeTranscript(channel: import('discord.js').TextChannel): Promise<{ buffer: Buffer; messageCount: number }> {
+  const messages = new Map<string, import('discord.js').Message>(); let before: string | undefined;
+  while (true) {
+    const page = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+    for (const [id, message] of page) messages.set(id, message);
+    if (page.size < 100) break;
+    before = page.last()?.id;
+    if (!before) break;
+  }
+  const chronological = [...messages.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+  const rows = chronological.map(message => {
     const body = escapeHtml(message.content || '');
     const attachments = [...message.attachments.values()].map(file => `<li><a href="${escapeHtml(file.url)}">${escapeHtml(file.name ?? 'Anexo')}</a></li>`).join('');
     const embeds = message.embeds.map(item => `<div class="embed">${escapeHtml(item.title ?? '')}<br>${escapeHtml(item.description ?? '')}</div>`).join('');
-    return `<article><header><strong>${escapeHtml(message.author.tag)}</strong> <time>${message.createdAt.toISOString()}</time></header><p>${body.replaceAll('\n', '<br>')}</p>${attachments ? `<ul>${attachments}</ul>` : ''}${embeds}</article>`;
+    return `<article><header><strong>${escapeHtml(message.author.tag)}</strong> <small>${escapeHtml(message.author.id)}</small> <time>${message.createdAt.toISOString()}</time></header><p>${body.replaceAll('\n', '<br>') || '<em>[sem texto]</em>'}</p>${attachments ? `<ul>${attachments}</ul>` : ''}${embeds}</article>`;
   }).join('\n');
-  return Buffer.from(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Transcrição ${escapeHtml(channel.name)}</title><style>body{font:15px system-ui;background:#111;color:#eee;max-width:900px;margin:2rem auto}article{padding:1rem;border-bottom:1px solid #333}time{color:#aaa;font-size:12px}.embed{border-left:4px solid #f5b400;background:#1b1b1b;padding:1rem}a{color:#ffd34e}</style><h1>Transcrição • ${escapeHtml(channel.name)}</h1>${rows}</html>`, 'utf8');
+  return { buffer: Buffer.from(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Transcrição ${escapeHtml(channel.name)}</title><style>body{font:15px system-ui;background:#111;color:#eee;max-width:900px;margin:2rem auto;padding:0 1rem}h1{color:#f5c400}article{padding:1rem;border-bottom:1px solid #333}header{display:flex;gap:.75rem;align-items:center}small,time{color:#aaa;font-size:12px}.embed{border-left:4px solid #f5b400;background:#1b1b1b;padding:1rem;white-space:pre-wrap}a{color:#ffd34e}img{max-width:100%}</style><h1>Transcrição • ${escapeHtml(channel.name)}</h1><p>${chronological.length} mensagens • exportado em ${new Date().toISOString()}</p>${rows}</html>`, 'utf8'), messageCount: chronological.length };
 }
 function escapeHtml(value: string) { return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!); }
 
@@ -129,8 +184,14 @@ async function handleButton(client: Client, i: ButtonInteraction) {
     const member = await i.client.guilds.fetch(i.guildId!).then(g => g.members.fetch(userId!)); await applyConfiguredStreamerRole(member, level, displayName);
     const application = await decideApplication(i.guildId!, userId!, i.user.id, true, undefined, level);
     const category = ['LEVEL_1', 'LEVEL_2'].includes(level) ? 'Streamer Iniciante' : 'Criador de Conteúdo Veterano';
-    await sendDM(client, userId!, '✅ FORMULÁRIO APROVADO', `Parabéns! Você foi aprovado como **${category} • ${level.replace('_', ' ')}**. Seu apelido foi atualizado para **STREAMER ${level.slice(-1)} | ${displayName}**.`);
-    await i.update({ embeds: [embed('✅ FORMULÁRIO APROVADO', `Candidato: <@${userId}>\nCategoria: **${category}**\nCargo: **${level.replace('_', ' ')}**\nApelido atualizado para **STREAMER ${level.slice(-1)} | ${displayName}**\nResponsável: <@${i.user.id}>`)], components: [] }); return audit(i.guildId!, 'application.approved', i.user.id, application.id, { level, category });
+    const nickname = `STREAMER ${level.slice(-1)} | ${displayName}`;
+    const notices = await Promise.allSettled([
+      sendFormDecisionDM(client, userId!, true, `Parabéns! Você foi aprovado como **${category} • ${level.replace('_', ' ')}**. Seu apelido no servidor foi atualizado para **${nickname}**. Acompanhe o painel de métricas para registrar suas lives e metas.`),
+      sendFormApprovalAnnouncement(client, i.guildId!, userId!, displayName, category, level),
+    ]);
+    const failed = notices.filter(result => result.status === 'rejected');
+    if (failed.length) console.error('Falha ao enviar anúncio/DM de aprovação:', failed.map(result => result.status === 'rejected' ? result.reason : null));
+    await i.update({ embeds: [embed('✅ FORMULÁRIO APROVADO', `Candidato: <@${userId}>\nCategoria: **${category}**\nCargo: **${level.replace('_', ' ')}**\nApelido: **${nickname}**\nAnúncio de boas-vindas: ${notices[1]?.status === 'fulfilled' ? 'publicado' : 'falhou — confira o canal configurado'}\nResponsável: <@${i.user.id}>`)], components: [] }); return audit(i.guildId!, 'application.approved', i.user.id, application.id, { level, category, announcementChannelId: DEFAULT_FORM_APPROVED_CHANNEL_ID, notificationsFailed: failed.length });
   }
   if (i.customId.startsWith('metric:approve:') || i.customId.startsWith('metric:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe avaliadora pode decidir.', ephemeral: true }); const [, action, id] = i.customId.split(':');
@@ -146,11 +207,37 @@ async function handleButton(client: Client, i: ButtonInteraction) {
 }
 
 async function resolveRequest(client: Client, i: ButtonInteraction, id: string, approve: boolean, reason?: string) {
-  if (!i.guild) return; const request = await dbResult<any>(supabase.from('staff_requests').select('*,streamer:streamers(*)').eq('id', id).eq('status', 'PENDING').maybeSingle()); if (!request || request.reviewMessageId !== i.message.id) return i.reply({ content: 'Esta solicitação já foi analisada.', ephemeral: true });
+  if (!i.guild) return;
+  const request = await dbResult<any>(supabase.from('staff_requests').select('*,streamer:streamers(*)').eq('id', id).eq('status', 'PENDING').maybeSingle());
+  if (!request || request.reviewMessageId !== i.message.id) return i.reply({ content: 'Esta solicitação já foi analisada.', ephemeral: true });
+
+  let voucherDetails: { cycle: string; eligibleMinutes: number; requiredMinutes: number; level: string } | undefined;
+  let bonusRoleId: string | undefined;
+  if (approve && request.type === 'BONUS') {
+    const requiredMinutes = voucherMinimumMinutes(request.streamer.level);
+    if (!requiredMinutes) return i.reply({ content: 'Não é possível aprovar o voucher: o perfil não tem Level 1, 2, 3 ou 4 aprovado.', ephemeral: true });
+    const cycle = bounds('month'); const eligibleMinutes = await voucherEligibleMinutes(request.streamerId, cycle.from, cycle.until);
+    if (eligibleMinutes < requiredMinutes) return i.reply({ content: `Não é possível aprovar ainda. Este nível exige ${durationLabel(requiredMinutes)} elegíveis no mês; há ${durationLabel(eligibleMinutes)}.`, ephemeral: true });
+    const alreadyAwarded = await dbResult<any>(supabase.from('staff_requests').select('id').eq('streamer_id', request.streamerId).eq('type', 'BONUS').eq('status', 'APPROVED').gte('reviewed_at', cycle.from.toISOString()).lt('reviewed_at', cycle.until.toISOString()).neq('id', id).limit(1).maybeSingle());
+    if (alreadyAwarded) return i.reply({ content: 'Este criador já teve um pedido de voucher aprovado neste ciclo mensal.', ephemeral: true });
+    const settings = await config(i.guild.id); const configured = process.env.ROLE_BONUS_ID?.trim() || (typeof settings.bonusRoleId === 'string' ? settings.bonusRoleId : '');
+    bonusRoleId = !configured || configured === PREVIOUS_VOUCHER_ROLE_ID ? DEFAULT_VOUCHER_ROLE_ID : configured;
+    const role = await i.guild.roles.fetch(bonusRoleId).catch(() => null);
+    if (!role) return i.reply({ content: `O cargo de voucher ${bonusRoleId} não foi encontrado. Corrija ROLE_BONUS_ID ou use /config cargo antes de aprovar.`, ephemeral: true });
+    const member = await i.guild.members.fetch(request.streamer.discordId).catch(() => null);
+    if (!member) return i.reply({ content: 'Não encontrei o criador no servidor; não aprovei a solicitação.', ephemeral: true });
+    await member.roles.add(role, 'Pedido de voucher elegível aprovado pela staff');
+    voucherDetails = { cycle: DateTime.now().setZone(env.TIMEZONE).toFormat('yyyy-LL'), eligibleMinutes, requiredMinutes, level: request.streamer.level };
+  }
+
   const done = await dbResult<any>(supabase.from('staff_requests').update(dbPayload({ status: approve ? 'APPROVED' : 'REJECTED', reviewerId: i.user.id, reviewReason: reason, reviewedAt: new Date() })).eq('id', id).select('*').single());
-  if (approve) { const key = `${request.type.toLowerCase()}RoleId`, role = (await config(i.guild.id))[key]; if (typeof role === 'string') await i.guild.members.fetch(request.streamer.discordId).then(member => member.roles.add(role)).catch(() => undefined); }
-  await sendDM(client, request.streamer.discordId, approve ? '✅ SOLICITAÇÃO APROVADA' : '❌ SOLICITAÇÃO NEGADA', approve ? `Sua solicitação ${request.type} foi aprovada.` : `Sua solicitação ${request.type} foi negada.\nMotivo: ${reason}`);
-  await i.update({ embeds: [embed(approve ? '✅ SOLICITAÇÃO APROVADA' : '❌ SOLICITAÇÃO NEGADA', `Solicitante: <@${request.streamer.discordId}>\nResponsável: <@${i.user.id}>${reason ? `\nMotivo: ${reason}` : ''}`)], components: [] }); await audit(i.guild.id, `request.${request.type}.${approve ? 'approved' : 'rejected'}`, i.user.id, done.id);
+  if (approve && request.type !== 'BONUS') { const key = `${request.type.toLowerCase()}RoleId`, role = (await config(i.guild.id))[key]; if (typeof role === 'string') await i.guild.members.fetch(request.streamer.discordId).then(member => member.roles.add(role)).catch(() => undefined); }
+  const approvedBody = voucherDetails
+    ? `Sua solicitação de voucher foi aprovada pela equipe. O cargo <@&${bonusRoleId}> foi aplicado.\n**Nível:** ${voucherDetails.level.replace('_', ' ')}\n**Ciclo:** ${voucherDetails.cycle}\n**Horas elegíveis:** ${durationLabel(voucherDetails.eligibleMinutes)} / ${durationLabel(voucherDetails.requiredMinutes)}.\n\nAs horas excedentes continuam contando integralmente no ranking do site. A equipe confirmará o valor dentro do limite da sua categoria.`
+    : `Sua solicitação ${request.type} foi aprovada.`;
+  await sendDM(client, request.streamer.discordId, approve ? (request.type === 'BONUS' ? '🧧 VOUCHER APROVADO' : '✅ SOLICITAÇÃO APROVADA') : '❌ SOLICITAÇÃO NEGADA', approve ? approvedBody : `Sua solicitação ${request.type} foi negada.\nMotivo: ${reason}`);
+  await i.update({ embeds: [embed(approve ? (request.type === 'BONUS' ? '🧧 PEDIDO DE VOUCHER APROVADO' : '✅ SOLICITAÇÃO APROVADA') : '❌ SOLICITAÇÃO NEGADA', `Solicitante: <@${request.streamer.discordId}>\nResponsável: <@${i.user.id}>${voucherDetails ? `\nNível: **${voucherDetails.level.replace('_', ' ')}**\nHoras elegíveis: **${durationLabel(voucherDetails.eligibleMinutes)} / ${durationLabel(voucherDetails.requiredMinutes)}**\nCargo aplicado: <@&${bonusRoleId}>` : ''}${reason ? `\nMotivo: ${reason}` : ''}`)], components: [] });
+  await audit(i.guild.id, `request.${request.type}.${approve ? 'approved' : 'rejected'}`, i.user.id, done.id, voucherDetails);
 }
 
 async function handleModal(client: Client, i: ModalSubmitInteraction) {
@@ -231,14 +318,41 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
   if (i.customId === 'absence:submit') {
     const [d, m, y] = i.fields.getTextInputValue('return').split('/').map(Number); const expectedReturn = new Date(y!, m! - 1, d!); if (expectedReturn < new Date() || expectedReturn.getDate() !== d) return i.reply({ content: 'Informe uma data futura no formato DD/MM/AAAA.', ephemeral: true });
     const streamer = await getOrCreateStreamer(guildId, i.user.id, i.user.username); if (await dbResult<any>(supabase.from('absences').select('id').eq('streamer_id', streamer.id).eq('status', 'ACTIVE').limit(1).maybeSingle())) return i.reply({ content: 'Você já tem uma ausência ativa.', ephemeral: true });
-    const record = await dbResult<any>(supabase.from('absences').insert(dbPayload({ streamerId: streamer.id, reason: i.fields.getTextInputValue('reason'), expectedReturn })).select('*').single()); const role = (await config(guildId)).absentRoleId; if (typeof role === 'string') await i.guild.members.fetch(i.user.id).then(member => member.roles.add(role)).catch(() => undefined); await i.reply({ content: `Ausência registrada até <t:${Math.floor(expectedReturn.getTime() / 1000)}:D>.`, ephemeral: true }); return audit(guildId, 'absence.started', i.user.id, record.id);
+    const reason = i.fields.getTextInputValue('reason');
+    const record = await dbResult<any>(supabase.from('absences').insert(dbPayload({ streamerId: streamer.id, reason, expectedReturn })).select('*').single());
+    const settings = await config(guildId); const configuredRole = process.env.ROLE_ABSENT_ID?.trim() || (typeof settings.absentRoleId === 'string' ? settings.absentRoleId : '');
+    const role = !configuredRole || configuredRole === PREVIOUS_ABSENCE_ROLE_ID ? DEFAULT_ABSENCE_ROLE_ID : configuredRole;
+    const member = await i.guild.members.fetch(i.user.id); await member.roles.add(role, 'Ausência registrada pelo painel de streamers').catch(error => console.error('Não foi possível aplicar o cargo de ausência:', error));
+    const startedAt = record.createdAt ? new Date(record.createdAt) : new Date();
+    const card = embed('🌙 AUSÊNCIA REGISTRADA', `**Criador:** ${member} (${member.user.tag})\n**Motivo:** ${reason}\n**Início:** <t:${Math.floor(startedAt.getTime() / 1000)}:F>\n**Retorno previsto:** <t:${Math.floor(expectedReturn.getTime() / 1000)}:F>\n**Cargo de ausência:** <@&${role}>\n\nO bot removerá o cargo quando chegar a data de retorno.`);
+    const logChannelId = typeof settings.absenceLogChannelId === 'string' ? settings.absenceLogChannelId : process.env.CHANNEL_ABSENCE_LOG_ID?.trim() || DEFAULT_ABSENCE_LOG_CHANNEL_ID;
+    const logChannel = await client.channels.fetch(logChannelId).catch(() => null); let announced = false;
+    if (logChannel?.isTextBased() && !logChannel.isDMBased()) {
+      try { await logChannel.send({ embeds: [card], allowedMentions: { users: [i.user.id], roles: [role] } }); announced = true; }
+      catch (error) { console.error('Não foi possível publicar a ausência no canal configurado:', error); }
+    }
+    await i.reply({ content: `Ausência registrada até <t:${Math.floor(expectedReturn.getTime() / 1000)}:D>. ${announced ? 'A equipe foi avisada no canal de ausências.' : `Não consegui publicar no canal <#${logChannelId}>; peça à staff para conferir as permissões do bot.`}`, ephemeral: true });
+    return audit(guildId, 'absence.started', i.user.id, record.id, { reason, startedAt: startedAt.toISOString(), expectedReturn: expectedReturn.toISOString(), roleId: role, logChannelId, announced });
   }
   if (i.customId.startsWith('request:submit:')) {
-    const type = i.customId.split(':').at(-1) as 'CAM' | 'DV' | 'BONUS'; const streamer = await getOrCreateStreamer(guildId, i.user.id, i.user.username); const request = await dbResult<any>(supabase.from('staff_requests').insert(dbPayload({ streamerId: streamer.id, type, details: { reason: i.fields.getTextInputValue('reason') } })).select('*').single()); const channel = await reviewChannel(guildId, 'requestReviewChannelId'); const message = await channel.send({ embeds: [embed(`📨 SOLICITAÇÃO DE ${type}`, `<@${i.user.id}>\n${i.fields.getTextInputValue('reason')}`)], components: [new ActionRowBuilder<any>().addComponents(button(`request:approve:${request.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`request:reject:${request.id}`, 'Negar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } }); await dbResult(supabase.from('staff_requests').update({ review_message_id: message.id }).eq('id', request.id)); return i.reply({ content: 'Solicitação encaminhada para avaliação.', ephemeral: true });
+    const type = i.customId.split(':').at(-1) as 'CAM' | 'DV' | 'BONUS'; const streamer = await getOrCreateStreamer(guildId, i.user.id, i.user.username);
+    let voucherProgress = ''; let voucherEligible = 0; let voucherCycle = '';
+    if (type === 'BONUS') {
+      const minimum = voucherMinimumMinutes(streamer.level);
+      if (!minimum) return i.reply({ content: 'Seu perfil ainda não tem um Level aprovado. Peça à staff para conferir sua aprovação antes de solicitar voucher.', ephemeral: true });
+      const cycle = bounds('month'); const eligible = await voucherEligibleMinutes(streamer.id, cycle.from, cycle.until); voucherEligible = eligible; voucherCycle = DateTime.now().setZone(env.TIMEZONE).toFormat('yyyy-LL');
+      if (eligible < minimum) return i.reply({ content: `Ainda não dá para solicitar o voucher deste ciclo. Seu nível exige **${durationLabel(minimum)} elegíveis no mês** e você tem **${durationLabel(eligible)}**. Só contam os dias com ao menos 2h aprovadas (máximo 2h por dia). Suas horas completas continuam no ranking do site.`, ephemeral: true });
+      const existing = await dbResult<any>(supabase.from('staff_requests').select('id').eq('streamer_id', streamer.id).eq('type', 'BONUS').eq('status', 'APPROVED').gte('reviewed_at', cycle.from.toISOString()).lt('reviewed_at', cycle.until.toISOString()).limit(1).maybeSingle());
+      if (existing) return i.reply({ content: 'Seu voucher deste ciclo já foi aprovado. Você poderá solicitar novamente no próximo mês.', ephemeral: true });
+      voucherProgress = `\n**Nível:** ${streamer.level.replace('_', ' ')}\n**Crédito elegível neste ciclo:** ${durationLabel(eligible)} / ${durationLabel(minimum)}\n**Critério diário:** mínimo 2h no dia; máximo 2h creditadas.`;
+    }
+    const reason = i.fields.getTextInputValue('reason');
+    const request = await dbResult<any>(supabase.from('staff_requests').insert(dbPayload({ streamerId: streamer.id, type, details: { reason, ...(type === 'BONUS' ? { voucherCycle, voucherEligibleMinutes: voucherEligible } : {}) } })).select('*').single());
+    const channel = await reviewChannel(guildId, 'requestReviewChannelId'); const message = await channel.send({ embeds: [embed(`📨 SOLICITAÇÃO DE ${type === 'BONUS' ? 'VOUCHER' : type}`, `**Solicitante:** <@${i.user.id}>\n**Perfil:** ${streamer.displayName ?? i.user.username}${voucherProgress}\n\n**Mensagem:** ${reason}`)], components: [new ActionRowBuilder<any>().addComponents(button(`request:approve:${request.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`request:reject:${request.id}`, 'Negar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } }); await dbResult(supabase.from('staff_requests').update({ review_message_id: message.id }).eq('id', request.id)); return i.reply({ content: type === 'BONUS' ? 'Pedido de voucher enviado para a staff. O cargo será liberado somente após a aprovação.' : 'Solicitação encaminhada para avaliação.', ephemeral: true });
   }
   if (i.customId.startsWith('form:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const userId = i.customId.split(':').at(-1)!, reason = i.fields.getTextInputValue('reason');
-    const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', guildId).eq('applicant_id', userId).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle()); if (!pending) return i.reply({ content: 'Formulário já analisado.', ephemeral: true }); const done = await decideApplication(guildId, userId, i.user.id, false, reason); await sendDM(client, userId, '❌ FORMULÁRIO NÃO APROVADO', `Motivo: ${reason}`); await i.reply({ content: 'Candidato notificado por DM.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const message = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await message?.edit({ embeds: [embed('❌ FORMULÁRIO NEGADO', `<@${userId}>\nMotivo: ${reason}`)], components: [] }); } return audit(guildId, 'application.rejected', i.user.id, done.id);
+    const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', guildId).eq('applicant_id', userId).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle()); if (!pending) return i.reply({ content: 'Formulário já analisado.', ephemeral: true }); const done = await decideApplication(guildId, userId, i.user.id, false, reason); await sendFormDecisionDM(client, userId, false, `Desta vez não foi possível aprovar sua inscrição. **Motivo informado pela equipe:** ${reason}\n\nNão desanime: revise os pontos acima, fortaleça seu perfil/conteúdo e tente novamente quando estiver pronto. A equipe terá prazer em analisar uma nova inscrição.`); await i.reply({ content: 'Candidato recebeu no privado uma mensagem de incentivo com o motivo da decisão.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const message = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await message?.edit({ embeds: [embed('❌ FORMULÁRIO NÃO APROVADO', `<@${userId}>\nMotivo enviado em privado: ${reason}`)], components: [] }); } return audit(guildId, 'application.rejected', i.user.id, done.id, { reason });
   }
   if (i.customId.startsWith('metric:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const id = i.customId.split(':').at(-1)!, reason = i.fields.getTextInputValue('reason'); const pending = await dbResult<any>(supabase.from('metric_submissions').select('*').eq('id', id).eq('status', 'PENDING').maybeSingle()); if (!pending) return i.reply({ content: 'Métrica já analisada.', ephemeral: true }); const done = await decideMetric(id, i.user.id, false, reason); await sendDM(client, done.streamer.discordId, '❌ MÉTRICA RECUSADA', `Motivo: ${reason}`); await i.reply({ content: 'Streamer notificado por DM.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const msg = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await msg?.edit({ embeds: [embed('❌ MÉTRICA RECUSADA', `<@${done.streamer.discordId}>\nMotivo: ${reason}`)], components: [] }); } return;
@@ -246,7 +360,7 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
   if (i.customId.startsWith('request:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const id = i.customId.split(':').at(-1)!; const request = await dbResult<any>(supabase.from('staff_requests').select('*,streamer:streamers(*)').eq('id', id).eq('status', 'PENDING').maybeSingle()); if (!request) return i.reply({ content: 'Solicitação já analisada.', ephemeral: true }); const reason = i.fields.getTextInputValue('reason'); const done = await dbResult<any>(supabase.from('staff_requests').update(dbPayload({ status: 'REJECTED', reviewerId: i.user.id, reviewReason: reason, reviewedAt: new Date() })).eq('id', id).select('*').single()); await sendDM(client, request.streamer.discordId, '❌ SOLICITAÇÃO NEGADA', `Motivo: ${reason}`); await i.reply({ content: 'Solicitante notificado por DM.', ephemeral: true }); if (request.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const msg = await i.channel.messages.fetch(request.reviewMessageId).catch(() => null); await msg?.edit({ embeds: [embed('❌ SOLICITAÇÃO NEGADA', `<@${request.streamer.discordId}>\nMotivo: ${reason}`)], components: [] }); } return audit(guildId, 'request.rejected', i.user.id, done.id);
   }
-  if (i.customId === 'ticket:add-member') { if (!await isReviewer(i)) return i.reply({ content: 'Apenas equipe pode adicionar membros.', ephemeral: true }); const member = await i.guild.members.fetch(i.fields.getTextInputValue('id').replace(/\D/g, '')).catch(() => null); if (!member || !i.channel || i.channel.type !== ChannelType.GuildText) return i.reply({ content: 'Membro ou ticket inválido.', ephemeral: true }); await i.channel.permissionOverwrites.edit(member.id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }); return i.reply({ content: `${member} adicionado ao ticket.`, ephemeral: true }); }
+  if (i.customId === 'ticket:add-member') { if (!await isReviewer(i)) return i.reply({ content: 'Apenas equipe pode adicionar membros.', ephemeral: true }); const member = await i.guild.members.fetch(i.fields.getTextInputValue('id').replace(/\D/g, '')).catch(() => null); if (!member || !i.channel || i.channel.type !== ChannelType.GuildText) return i.reply({ content: 'Membro ou ticket inválido.', ephemeral: true }); const ticket = await dbResult<any>(supabase.from('tickets').select('*').eq('channel_id', i.channel.id).maybeSingle()); if (!ticket || ticket.status !== 'OPEN') return i.reply({ content: 'Este canal não corresponde a um ticket aberto.', ephemeral: true }); await i.channel.permissionOverwrites.edit(member.id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }); await audit(i.guild.id, 'ticket.member_added', i.user.id, ticket.id, { channelId: i.channel.id, addedMemberId: member.id, openerId: ticket.openerId }); return i.reply({ content: `${member} adicionado ao ticket.`, ephemeral: true }); }
 }
 
 async function handleConfig(client: Client, i: ChatInputCommandInteraction) {

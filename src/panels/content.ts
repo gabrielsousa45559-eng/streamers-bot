@@ -11,7 +11,7 @@ O programa apoia criadores conforme sua produção e desempenho. O voucher é ca
 
 🟣 **LEVEL 2** — TikTok 1.000, Twitch/Kick 300 ou YouTube 500; comunidade consolidada; 8 vídeos ou 6 lives por semana, lives de pelo menos 2h; divulgação identificada, perfil ativo, boa conduta e relevância. Voucher de até **R$ 1.000 por ciclo**.
 
-O valor final depende das métricas aprovadas. Consulte o painel **Regras e Metas** para as normas completas.`,
+**Meta mensal para solicitar voucher:** Levels 1 e 2 precisam de **35h elegíveis**; Levels 3 e 4, **48h elegíveis**. No cálculo do voucher, cada dia precisa somar pelo menos 2h e conta no máximo 2h. As horas aprovadas completas continuam valendo no ranking mensal do site. O limite em reais varia por categoria e por ciclo.`,
   BENEFITS: `⭐ **BENEFÍCIOS DO PROGRAMA DE CRIADORES**
 
 🔴 **Influencer:** acesso ao /cam e HUD, R$ 1.000.000 de entrada, tag exclusiva, divulgação oficial, suporte prioritário, premiação mensal e campanhas especiais.
@@ -22,7 +22,7 @@ O valor final depende das métricas aprovadas. Consulte o painel **Regras e Meta
 
 🟣 **Level 2:** R$ 3.000.000 de entrada, tag exclusiva, divulgação, suporte prioritário, premiação mensal de até R$ 1.000 em voucher e campanhas especiais.
 
-🧧 Vouchers são saldo exclusivo para usar na Loja Distrito RP. Produza conteúdo → cumpra os requisitos → receba seu voucher → escolha como usar na loja. Não há conversão em dinheiro.`,
+🧧 Vouchers são saldo exclusivo para usar na Loja Distrito RP. Produza conteúdo → cumpra os requisitos → solicite o voucher no painel. A solicitação depende da meta mensal do nível e de aprovação da equipe. Não há conversão em dinheiro.`,
   RULES: `📜 **REGRAS E METAS — STREAMERS E CRIADORES**
 
 **Compromisso e metas:** mantenha produção ativa e boa conduta. Criadores publicam 3 vídeos originais por semana; streamers fazem 3 lives semanais com pelo menos 2h cada. A equipe acompanha as metas semanalmente e pode solicitar lives, VODs, vídeos e clipes como comprovante.
@@ -33,6 +33,10 @@ O valor final depende das métricas aprovadas. Consulte o painel **Regras e Meta
 
 **Conduta:** metas não justificam RDM/VDM, forçar RP, metagaming, powergaming, usar informação da live, interferir em RP ou quebrar qualquer regra. Não force entrada em histórias principais. A equipe de streamers não fornece vantagens de gameplay nem substitui o sistema oficial de denúncias.`,
   VOUCHER_RULES: `🧧 **REGRAS DE USO DO VOUCHER**
+
+**Crédito por dia:** o dia precisa somar pelo menos **2 horas** aprovadas. Nesse dia, no máximo **2 horas** contam para voucher. Ex.: 1h + 1h vale 2h; 1h30 + 30min vale 2h; 1h40 no dia não gera crédito. As horas excedentes continuam valendo integralmente para o ranking mensal do site.
+
+**Meta mensal para solicitar:** Levels 1 e 2 precisam de **35h elegíveis**; Levels 3 e 4 precisam de **48h elegíveis**. A solicitação é feita pelo painel e o cargo de voucher só é liberado após a equipe aprovar.
 
 Não é permitido solicitar com voucher:
 ❌ IDs aleatórios ou itens para IDs de terceiros

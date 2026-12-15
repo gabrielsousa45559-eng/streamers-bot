@@ -1,4 +1,5 @@
 import { dbPayload, dbResult, supabase } from '../db';
+import { env } from '../config';
 
 export async function getOrCreateStreamer(guildId: string, discordId: string, displayName?: string) {
   const values = { guildId, discordId, ...(displayName ? { displayName } : {}) };
@@ -27,6 +28,18 @@ export async function finishLive(guildId: string, discordId: string) {
 export async function periodMinutes(streamerId: string, from: Date, until: Date) {
   const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('duration_minutes').eq('streamer_id', streamerId).eq('status', 'APPROVED').gte('submitted_at', from.toISOString()).lt('submitted_at', until.toISOString()));
   return rows.reduce((sum, row) => sum + row.durationMinutes, 0);
+}
+
+/** Vouchers credit only full 2-hour days, capped at 2h/day. Full metrics remain untouched for rankings. */
+export async function voucherEligibleMinutes(streamerId: string, from: Date, until: Date) {
+  const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('duration_minutes,submitted_at').eq('streamer_id', streamerId).eq('status', 'APPROVED').gte('submitted_at', from.toISOString()).lt('submitted_at', until.toISOString()));
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const dailyTotals = new Map<string, number>();
+  for (const row of rows) {
+    const date = day.format(new Date(row.submittedAt));
+    dailyTotals.set(date, (dailyTotals.get(date) ?? 0) + (Number(row.durationMinutes) || 0));
+  }
+  return [...dailyTotals.values()].reduce((sum, minutes) => sum + (minutes >= 120 ? 120 : 0), 0);
 }
 
 export async function leaderboard(from: Date, until: Date, guildId?: string) {

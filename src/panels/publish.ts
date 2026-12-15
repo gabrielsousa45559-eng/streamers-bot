@@ -65,7 +65,7 @@ function fallbackBody(kind: PublicPanelKind): string {
     REQUIREMENTS: '', BENEFITS: '', RULES: '', VOUCHER_RULES: '',
     APPLICATION: '✨ **Sua próxima história na Distrito começa aqui.**\n\nConte pra gente quem você é como criador, mostre seu perfil e aguarde a avaliação da equipe. O formulário é respondido no privado do Discord.\n\nAntes de começar, consulte os botões de **Requisitos**, **Benefícios**, **Regras & Metas** e **Voucher** logo abaixo.',
     LIVE: 'Clique em **Estou On** para informar seu nome, ID na cidade e link da live. A divulgação será publicada neste canal com seu arroba. Use **Encerrar Live** ao terminar.',
-    METRICS: 'Informe seu nome, ID e duração em horas e minutos. Anexe o print da transmissão no formulário. A imagem e os dados seguem para aprovação; só horas aprovadas entram nas metas e no ranking.',
+    METRICS: 'Informe seu nome, ID e duração em horas e minutos. Anexe o print da transmissão no formulário. Após aprovação, as horas completas contam para as metas e o ranking mensal do site. Para o voucher, cada métrica aprovada contribui com no máximo 2 horas por ciclo; o painel de aprovação mostra os totais e quanto falta para as metas semanal e mensal.',
     ABSENCE: 'Avise o motivo e a previsão de retorno. O período registrado será considerado ao acompanhar suas metas.',
     CAM_REQUEST: 'Use este painel para solicitar acesso a Cam. A equipe analisa o pedido e envia a decisão por mensagem privada.',
     DV_REQUEST: 'Use este painel para solicitar DV. A equipe analisa o pedido e envia a decisão por mensagem privada.',
@@ -107,7 +107,11 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
     if (existsSync(fullLogo)) { const logoName = fullLogo.split(/[\\/]/).pop()!; logoUrl = `attachment://${logoName}`; files.push(imageFile(fullLogo, logoName)); }
   }
   const title = saved?.title ?? panelTitles[kind];
-  const body = saved?.body ?? fallbackBody(kind);
+  const oldMetricsBody = 'Informe seu nome, ID e duração em horas e minutos. Anexe o print da transmissão no formulário. A imagem e os dados seguem para aprovação; só horas aprovadas entram nas metas e no ranking.';
+  const refreshDefaultBody = kind === 'METRICS' && (!saved?.body || saved.body === oldMetricsBody)
+    || kind === 'REQUIREMENTS' && typeof saved?.body === 'string' && saved.body.startsWith('📽️ **PROGRAMA DE VOUCHERS — CRIADORES DISTRITO RP**') && !saved.body.includes('Meta mensal para solicitar voucher')
+    || kind === 'VOUCHER_RULES' && typeof saved?.body === 'string' && saved.body.startsWith('🧧 **REGRAS DE USO DO VOUCHER**') && !saved.body.includes('Crédito por dia');
+  const body = refreshDefaultBody ? fallbackBody(kind) : saved?.body ?? fallbackBody(kind);
   const inner: any[] = [
     { type: ComponentType.Section, components: [{ type: ComponentType.TextDisplay, content: `# ${title}\n**${brand.name}**` }], ...(logoUrl ? { accessory: { type: ComponentType.Thumbnail, media: { url: logoUrl }, description: 'Logo oficial do Estúdio Streamer Distrito RP' } } : {}) },
     { type: ComponentType.Separator, divider: true, spacing: 2 },
@@ -125,7 +129,7 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
     message.flags.has(MessageFlags.IsComponentsV2) && JSON.stringify(message.components).includes(title)
   ));
   const message = old ? await old.edit(payload) : await channel.send(payload);
-  const persisted = saved ? { channelId, messageId: message.id } : { guildId, kind, title: panelTitles[kind], body: fallbackBody(kind), channelId, messageId: message.id };
+  const persisted = saved ? { channelId, messageId: message.id, ...(refreshDefaultBody ? { body: fallbackBody(kind) } : {}) } : { guildId, kind, title: panelTitles[kind], body: fallbackBody(kind), channelId, messageId: message.id };
   await dbResult(supabase.from('panel_contents').upsert(dbPayload(persisted), { onConflict: 'guild_id,kind' }).select('*').single());
   return message;
 }

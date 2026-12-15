@@ -7,6 +7,10 @@ import { dbPayload, dbResult, supabase } from '../db';
 import { leaderboard } from './streamers';
 import { embed } from '../lib/ui';
 
+const DEFAULT_ABSENCE_LOG_CHANNEL_ID = '1582390737180434452';
+const DEFAULT_ABSENCE_ROLE_ID = '1582390955531706409';
+const PREVIOUS_ABSENCE_ROLE_ID = '1578855413393268888';
+
 export function startCron() {
   cron.schedule('5 0 * * 1', async () => { const guilds = await dbResult<any[]>(supabase.from('guild_configs').select('guild_id')); for (const row of guilds) await postRanking(row.guildId, false); }, { timezone: env.TIMEZONE });
   cron.schedule('10 0 1 * *', async () => { const guilds = await dbResult<any[]>(supabase.from('guild_configs').select('guild_id')); for (const row of guilds) await awardMonthly(row.guildId); }, { timezone: env.TIMEZONE });
@@ -15,7 +19,14 @@ export function startCron() {
     for (const absence of due) {
       await dbResult(supabase.from('absences').update(dbPayload({ status: 'ENDED', endedAt: new Date() })).eq('id', absence.id));
       const settings = await dbResult<any>(supabase.from('guild_configs').select('values').eq('guild_id', absence.streamer.guildId).maybeSingle());
-      if (typeof settings?.values?.absentRoleId === 'string') await client.guilds.fetch(absence.streamer.guildId).then(g => g.members.fetch(absence.streamer.discordId).then(m => m.roles.remove(settings.values.absentRoleId))).catch(() => undefined);
+      const configuredRole = process.env.ROLE_ABSENT_ID?.trim() || (typeof settings?.values?.absentRoleId === 'string' ? settings.values.absentRoleId : '');
+      const roleId = !configuredRole || configuredRole === PREVIOUS_ABSENCE_ROLE_ID ? DEFAULT_ABSENCE_ROLE_ID : configuredRole;
+      const member = await client.guilds.fetch(absence.streamer.guildId).then(g => g.members.fetch(absence.streamer.discordId)).catch(() => null);
+      if (member) await member.roles.remove(roleId, 'Fim da ausência programada').catch(error => console.error('Não foi possível remover cargo de ausência:', error));
+      const logId = typeof settings?.values?.absenceLogChannelId === 'string' ? settings.values.absenceLogChannelId : process.env.CHANNEL_ABSENCE_LOG_ID?.trim() || DEFAULT_ABSENCE_LOG_CHANNEL_ID;
+      const log = await client.channels.fetch(logId).catch(() => null);
+      if (log?.isTextBased() && !log.isDMBased()) await log.send({ embeds: [embed('☀️ AUSÊNCIA ENCERRADA', `**Criador:** <@${absence.streamer.discordId}>\n**Motivo registrado:** ${absence.reason}\n**Retorno previsto:** <t:${Math.floor(new Date(absence.expectedReturn).getTime() / 1000)}:F>\n**Cargo removido:** <@&${roleId}>\n\nA ausência foi encerrada automaticamente pelo bot.`)], allowedMentions: { parse: [] } }).catch(error => console.error('Não foi possível publicar encerramento da ausência:', error));
+      await dbResult(supabase.from('audit_logs').insert(dbPayload({ guildId: absence.streamer.guildId, action: 'absence.ended', subjectId: absence.streamer.discordId, details: { absenceId: absence.id, reason: absence.reason, expectedReturn: absence.expectedReturn, roleId, logChannelId: logId } })));
     }
   }, { timezone: env.TIMEZONE });
 }
