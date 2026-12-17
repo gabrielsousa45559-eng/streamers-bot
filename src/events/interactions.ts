@@ -141,6 +141,47 @@ async function reviewChannel(guildId: string, setting: string) {
   throw new Error(`Nenhum canal válido encontrado para ${setting}. Confira ${envName || setting} e as permissões do bot.`);
 }
 async function sendDM(client: Client, userId: string, title: string, body: string) { const user = await client.users.fetch(userId); await user.send({ embeds: [embed(title, body)] }); }
+function metricApprovalCard(title: string, description: string, fields: Array<{ name: string; value: string; inline?: boolean }>) {
+  const card = embed(title, description).addFields(fields);
+  const artwork = resolve('assets/painel-metricas.png');
+  const files = existsSync(artwork) ? [new AttachmentBuilder(artwork, { name: 'metricas-distrito.png' })] : [];
+  if (files.length) card.setImage('attachment://metricas-distrito.png');
+  return { card, files };
+}
+function approvedCreatorMetric(type: 'LIVE' | 'INFLUENCER' | 'VIEWS', item: any, amountText: string, userId: string) {
+  const title = type === 'LIVE' ? '✅ LIVE APROVADA' : type === 'INFLUENCER' ? '✅ POST DE INFLUENCER APROVADO' : '✅ VIEWS APROVADAS';
+  const date = item.liveDate ?? item.publishedDate ?? item.contentDate ?? '—';
+  const description = `Parabéns <@${userId}>! Seu envio foi conferido e aprovado pela equipe.\n\nAs informações já foram atualizadas no seu acompanhamento.`;
+  const fields = type === 'LIVE'
+    ? [
+      { name: '📅 Data da live', value: String(date), inline: true },
+      { name: '🕒 Horário', value: `${item.startTime ?? '—'} → ${item.endTime ?? '—'}`, inline: true },
+      { name: '⏱️ Duração', value: `${Math.floor(Number(item.durationMinutes ?? 0) / 60)}h ${Number(item.durationMinutes ?? 0) % 60}min`, inline: true },
+      { name: '👥 Média de espectadores', value: String(item.averageViewers ?? 0), inline: true },
+      { name: '👀 Visualizações', value: Number(item.totalViews ?? 0).toLocaleString('pt-BR'), inline: true },
+      { name: '📺 Plataforma', value: String(item.platform ?? '—'), inline: true },
+      { name: '💰 Valor calculado', value: `**${amountText}**`, inline: false },
+    ]
+    : type === 'INFLUENCER'
+      ? [
+        { name: '📅 Data da publicação', value: String(date), inline: true },
+        { name: '📺 Plataforma', value: String(item.platform ?? '—'), inline: true },
+        { name: '💬 Engajamento', value: `${Number(item.likes ?? 0).toLocaleString('pt-BR')} curtidas · ${Number(item.comments ?? 0).toLocaleString('pt-BR')} comentários · ${Number(item.shares ?? 0).toLocaleString('pt-BR')} compartilhamentos`, inline: false },
+        { name: '💰 Valor calculado', value: `**${amountText}**`, inline: true },
+      ]
+      : [
+        { name: '📅 Data do conteúdo', value: String(date), inline: true },
+        { name: '📺 Plataforma', value: String(item.platform ?? '—'), inline: true },
+        { name: '👀 Visualizações', value: Number(item.views ?? 0).toLocaleString('pt-BR'), inline: true },
+        { name: '💰 Valor calculado', value: `**${amountText}**`, inline: true },
+      ];
+  return metricApprovalCard(title, description, fields);
+}
+async function sendCreatorMetricApprovalDM(client: Client, userId: string, type: 'LIVE' | 'INFLUENCER' | 'VIEWS', item: any, amountText: string) {
+  const user = await client.users.fetch(userId);
+  const { card, files } = approvedCreatorMetric(type, item, amountText, userId);
+  await user.send({ embeds: [card], files });
+}
 function decisionArt() { const configured = process.env.ASSET_FORM_BANNER_PATH?.trim(); const candidate = configured ? resolve(configured) : ''; const path = candidate && existsSync(candidate) ? candidate : resolve('assets/painel-formulario.png'); return existsSync(path) ? { files: [new AttachmentBuilder(path, { name: 'distrito-formulario.png' })], image: 'attachment://distrito-formulario.png' } : { files: [], image: undefined }; }
 async function sendFormDecisionDM(client: Client, userId: string, approved: boolean, body: string) {
   const art = decisionArt();
@@ -191,15 +232,24 @@ function bounds(period: 'week' | 'month') { const now = DateTime.now().setZone(e
 function voucherMinimumMinutes(level: unknown) { return level === 'LEVEL_1' || level === 'LEVEL_2' ? 35 * 60 : level === 'LEVEL_3' || level === 'LEVEL_4' ? 48 * 60 : null; }
 function durationLabel(minutes: number) { return `${Math.floor(minutes / 60)}h ${minutes % 60}min`; }
 async function showRanking(i: ButtonInteraction) { const w = bounds('week'), m = bounds('month'); const [weekly, monthly] = await Promise.all([leaderboard(w.from, w.until), leaderboard(m.from, m.until)]); const list = (rows: typeof weekly) => rows.length ? rows.map((x, n) => `**${n + 1}.** ${x.streamer.displayName ?? ''} <@${x.streamer.discordId}> — **${(x.minutes / 60).toFixed(1)}h**`).join('\n') : '_Ainda sem métricas aprovadas._'; return i.reply({ embeds: [embed('🏆 RANKING DE STREAMERS', `**SEMANA**\n${list(weekly)}\n\n**MÊS**\n${list(monthly)}`)], ephemeral: true }); }
-async function sendApprovedMetric(client: Client, guildId: string, item: Awaited<ReturnType<typeof decideMetric>>) {
+async function sendApprovedMetric(client: Client, guildId: string, item: Awaited<ReturnType<typeof decideMetric>>, amountText: string) {
   const channel = await reviewChannel(guildId, 'metricApprovedChannelId').catch(error => { console.error('Canal de métricas aprovadas não configurado:', error); return null; });
   if (!channel) return;
   const w = bounds('week'), m = bounds('month'); const [week, month, goal, voucherMinutes] = await Promise.all([periodMinutes(item.streamerId, w.from, w.until), periodMinutes(item.streamerId, m.from, m.until), dbResult<any>(supabase.from('guild_configs').select('*').eq('guild_id', guildId).maybeSingle()), voucherEligibleMinutes(item.streamerId, m.from, m.until)]);
   const weeklyGoal = goal?.weeklyGoalMinutes ?? 1080, monthlyGoal = goal?.monthlyGoalMinutes ?? 4320;
   const duration = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}min`;
   const remaining = (target: number, current: number) => current >= target ? '✅ Meta concluída' : `Faltam **${duration(target - current)}**`;
-  const card = embed('📊 MÉTRICA APROVADA • ACOMPANHAMENTO', `**Criador:** <@${item.streamer.discordId}>\n**Perfil:** ${item.displayName} • ID ${item.cityId}\n\n**Enviado agora:** ${duration(item.durationMinutes)}\n**Semana:** ${duration(week)} / ${duration(weeklyGoal)} — ${remaining(weeklyGoal, week)}\n**Mês:** ${duration(month)} / ${duration(monthlyGoal)} — ${remaining(monthlyGoal, month)}\n**Voucher neste mês:** ${duration(voucherMinutes)} elegíveis (no máximo 2h por dia; o dia precisa somar ao menos 2h)\n\nAs horas aprovadas integralmente contam para o ranking do site; o limite diário afeta somente o voucher.`);
-  await channel.send({ embeds: [card], allowedMentions: { users: [item.streamer.discordId] } });
+  const { card, files } = metricApprovalCard('✅ LIVE APROVADA • ACOMPANHAMENTO', `Parabéns <@${item.streamer.discordId}>! Sua live foi conferida e aprovada pela equipe. As horas já foram atualizadas no ranking e no seu acompanhamento.`, [
+    { name: '🎮 Perfil', value: `${item.displayName ?? 'Streamer'}${item.cityId ? ` · ID ${item.cityId}` : ''}`, inline: true },
+    { name: '📅 Data', value: item.liveDate ?? DateTime.fromJSDate(new Date(item.submittedAt)).setZone(env.TIMEZONE).toFormat('dd/LL/yyyy'), inline: true },
+    { name: '⏱️ Aprovado agora', value: duration(item.durationMinutes), inline: true },
+    { name: '📊 Meta semanal', value: `${duration(week)} / ${duration(weeklyGoal)}\n${remaining(weeklyGoal, week)}`, inline: true },
+    { name: '🗓️ Meta mensal', value: `${duration(month)} / ${duration(monthlyGoal)}\n${remaining(monthlyGoal, month)}`, inline: true },
+    { name: '🎟️ Voucher elegível no mês', value: `${duration(voucherMinutes)}\nLimite de 2h válidas por dia`, inline: true },
+    { name: '💰 Voucher deste dia', value: `**${amountText}**`, inline: true },
+    { name: 'ℹ️ Contabilização', value: 'Todas as horas aprovadas entram no ranking. O limite de 2h por dia se aplica somente ao cálculo do voucher.', inline: false },
+  ]);
+  await channel.send({ embeds: [card], files, allowedMentions: { users: [item.streamer.discordId] } });
 }
 
 async function handleCreatorDecision(client: Client, i: ButtonInteraction, type: 'LIVE' | 'INFLUENCER' | 'VIEWS', id: string, approved: boolean, reason?: string) {
@@ -225,10 +275,11 @@ async function handleCreatorDecision(client: Client, i: ButtonInteraction, type:
   const date = item.liveDate ?? item.publishedDate ?? item.contentDate ?? '';
   const amountText = type === 'LIVE' ? (amountCents ? formatBRL(amountCents) : 'R$ 0,00 (dia ainda não atingiu 2h)') : formatBRL(amountCents);
   if (approved) {
-    await sendDM(client, userId, `✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Seu registro de ${title.toLowerCase()} do dia ${date} foi aprovado.\n**Valor calculado:** ${amountText}`);
+    await sendCreatorMetricApprovalDM(client, userId, type, item, amountText);
     const approvedSetting = reviewSettings[type].approved;
     const approvedChannel = await reviewChannel(i.guildId, approvedSetting);
-    await approvedChannel.send({ embeds: [embed(`✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Parabéns, <@${userId}>! Seu registro foi aprovado.\n**Data:** ${date}\n**Valor calculado:** **${amountText}**\n**Plataforma:** ${item.platform ?? '—'}`)], allowedMentions: { users: [userId] } });
+    const { card, files } = approvedCreatorMetric(type, item, amountText, userId);
+    await approvedChannel.send({ embeds: [card], files, allowedMentions: { users: [userId] } });
   } else await sendDM(client, userId, `❌ ${title} RECUSAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Seu registro de ${title.toLowerCase()} do dia ${date} foi recusado.\n**Motivo:** ${reason ?? 'Não informado'}\nVocê pode corrigir o envio e tentar novamente.`);
   await i.update({ embeds: [embed(approved ? `✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}` : `❌ ${title} RECUSAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `<@${userId}> • ${date}\n**Valor:** ${amountText}${reason ? `\n**Motivo:** ${reason}` : ''}\n**Revisado por:** <@${i.user.id}>`)], components: [] });
   await audit(i.guildId, `${type.toLowerCase()}.${approved ? 'approved' : 'rejected'}`, i.user.id, id, { amountCents, date, reason });
@@ -381,9 +432,10 @@ async function handleButton(client: Client, i: ButtonInteraction) {
     if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Esta métrica já foi analisada.', ephemeral: true });
     const item = await decideMetric(id!, i.user.id, true);
     if (!item.liveDate) { const date = DateTime.fromJSDate(new Date(item.submittedAt)).setZone(env.TIMEZONE).toFormat('yyyy-LL-dd'); await dbResult(supabase.from('metric_submissions').update({ live_date: date }).eq('id', item.id)); item.liveDate = date; }
-    await dbResult<any>(supabase.rpc('recalculate_live_day', { p_streamer_id: item.streamerId, p_live_date: item.liveDate }));
-    await sendDM(client, item.streamer.discordId, '✅ MÉTRICA APROVADA', `${item.durationMinutes} minutos foram aprovados.`);
-    await sendApprovedMetric(client, i.guildId!, item);
+    const daily = await dbResult<any>(supabase.rpc('recalculate_live_day', { p_streamer_id: item.streamerId, p_live_date: item.liveDate }));
+    const amountText = Number(daily?.amountCents ?? 0) > 0 ? formatBRL(Number(daily.amountCents)) : 'R$ 0,00 (dia ainda não atingiu 2h)';
+    await sendCreatorMetricApprovalDM(client, item.streamer.discordId, 'LIVE', item, amountText);
+    await sendApprovedMetric(client, i.guildId!, item, amountText);
     await i.update({ embeds: [embed('✅ MÉTRICA APROVADA', `<@${item.streamer.discordId}> • ${item.durationMinutes} minutos por <@${i.user.id}>`)], components: [] });
     return audit(i.guildId!, 'metric.approved', i.user.id, item.id);
   }
