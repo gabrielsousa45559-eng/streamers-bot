@@ -51,6 +51,13 @@ const nonNegative = (value: string) => /^\d+$/.test(value.trim()) && Number.isSa
 async function creatorProfile(guildId: string, userId: string) {
   return dbResult<any>(supabase.from('streamers').select('*').eq('guild_id', guildId).eq('discord_id', userId).eq('active', true).maybeSingle());
 }
+async function explainMissingCreatorProfile(guildId: string, userId: string) {
+  const pending = await dbResult<any>(supabase.from('applications').select('id,status').eq('guild_id', guildId).eq('applicant_id', userId).eq('status', 'PENDING').limit(1).maybeSingle());
+  if (pending) return 'Seu formulário ainda está **aguardando aprovação**. Quando a equipe aprovar e selecionar seu nível, você poderá enviar métricas.';
+  const latest = await dbResult<any>(supabase.from('applications').select('status').eq('guild_id', guildId).eq('applicant_id', userId).order('submitted_at', { ascending: false }).limit(1).maybeSingle());
+  if (latest?.status === 'REJECTED') return 'Seu último formulário foi **reprovado**. Confira a mensagem privada com o motivo e fale com a equipe se precisar reenviá-lo.';
+  return 'Seu perfil de criador ainda não está cadastrado como aprovado. Ter um cargo no Discord, sozinho, não cria o perfil de métricas. Envie o formulário e aguarde a equipe aprovar e selecionar seu nível.';
+}
 const reviewSettings = { LIVE: ['metricReviewChannelId', 'metricApprovedChannelId'], INFLUENCER: ['influencerReviewChannelId', 'influencerApprovedChannelId'], VIEWS: ['viewsReviewChannelId', 'viewsApprovedChannelId'] } as const;
 async function logCreatorDecision(guildId: string, streamerId: string, type: string, submissionId: string, approved: boolean, reviewerId: string, amountCents: number, snapshot: object, reason?: string) {
   await dbResult(supabase.from('creator_approval_logs').insert(dbPayload({ guildId, streamerId, submissionType: type, submissionId, decision: approved ? 'APPROVED' : 'REJECTED', reviewerId, reason: reason ?? null, amountCents: approved ? amountCents : 0, snapshot })));
@@ -472,7 +479,7 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
   if (['earning:live', 'earning:influencer', 'earning:views'].includes(i.customId)) {
     const type = i.customId.split(':').at(-1)!.toUpperCase() as 'LIVE' | 'INFLUENCER' | 'VIEWS';
     const streamer = await creatorProfile(guildId, i.user.id);
-    if (!streamer) return i.reply({ content: 'Seu perfil ainda não está ativo. Aguarde a aprovação do formulário pela equipe.', ephemeral: true });
+    if (!streamer) return i.reply({ content: await explainMissingCreatorProfile(guildId, i.user.id), ephemeral: true });
     if (type === 'LIVE' && streamer.creatorType !== 'STREAMER') return i.reply({ content: 'Este fluxo de lives é exclusivo da categoria Streamer.', ephemeral: true });
     if (type === 'INFLUENCER' && streamer.creatorType !== 'INFLUENCER') return i.reply({ content: 'Este fluxo de posts é exclusivo da categoria Influencer.', ephemeral: true });
     const date = parseCreatorDate(i.fields.getTextInputValue('date'));
