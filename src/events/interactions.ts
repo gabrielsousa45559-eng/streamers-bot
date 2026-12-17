@@ -33,7 +33,7 @@ function earningModal(type: 'LIVE' | 'INFLUENCER' | 'VIEWS') {
 }
 function earningProofModal(type: string, id: string) {
   const modal = new ModalBuilder().setCustomId(`earning:proof:${type}:${id}`).setTitle('ANEXAR COMPROVANTE');
-  if (type !== 'VIEWS') modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('platform').setLabel('Plataforma (TikTok, Twitch...)').setStyle(TextInputStyle.Short).setRequired(true)));
+  if (type !== 'VIEWS') modal.addLabelComponents(new LabelBuilder().setLabel('Plataforma').setDescription('Ex.: TikTok, Twitch, YouTube ou Kick.').setTextInputComponent(new TextInputBuilder().setCustomId('platform').setStyle(TextInputStyle.Short).setRequired(true)));
   return modal.addLabelComponents(new LabelBuilder().setLabel('Print / comprovante').setDescription('Anexe uma imagem para a equipe revisar.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
 }
 const nonNegative = (value: string) => /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
