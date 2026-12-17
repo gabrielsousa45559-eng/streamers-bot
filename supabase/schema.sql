@@ -314,3 +314,5 @@ grant execute on function public.recalculate_live_day(text, date) to service_rol
 
 alter table public.metric_submissions
   add column if not exists total_views bigint not null default 0 check (total_views >= 0);
+alter table public.metric_submissions
+  add column if not exists end_time time;

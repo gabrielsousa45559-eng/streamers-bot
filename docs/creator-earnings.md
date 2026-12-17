@@ -3,7 +3,7 @@
 ## Modelo de dados
 
 - `streamers`: identidade Discord/cidade, nível e `creator_type` (`STREAMER` ou `INFLUENCER`).
-- `metric_submissions`: lives. Guarda data real da live, hora de início, minutos, média de espectadores, visualizações totais, link, plataforma, comprovante, estado e revisão.
+- `metric_submissions`: lives. Guarda data real da live, hora de início e finalização, minutos calculados, média de espectadores, visualizações totais, link, plataforma, comprovante, estado e revisão.
 - `live_daily_earnings`: agregado por criador e dia. A RPC `recalculate_live_day` recalcula minutos elegíveis, média ponderada e valor ao aprovar ou recusar uma live daquele dia.
 - `influencer_posts`: posts com data de publicação, plataforma, link, interações, comprovante e estado. Índice único impede mais de um post pendente/aprovado por criador e dia; um post recusado pode ser corrigido e reenviado.
 - `view_submissions`: visualizações, data do conteúdo, plataforma, link, comprovante, estado e valor calculado.
@@ -22,8 +22,8 @@ Para views, valor = visualizações / 1.000 reais, convertido a centavos. Os tr�
 
 ## Fluxo no Discord
 
-1. O painel **Métricas** contém os botões **Lives • Streamer**, **Posts • Influencer** e **Registrar Views**.
-2. O criador preenche os campos de seu tipo e recebe, em resposta privada, um botão para anexar o comprovante.
+1. O painel **Métricas** contém os botões **Métricas • Lives** e **Influencer • Posts**. **Estou On** abre o canal configurado para anúncios.
+2. O criador preenche os dados da live em duas etapas: data/início/finalização/média; depois link/visualizações/plataforma e comprovante obrigatório. A duração é calculada dos horários e aceita lives que terminam após a meia-noite.
 3. O bot envia os dados e a imagem à fila específica, com **Aprovar** e **Recusar**.
 4. A decisão grava revisor, data, valor e snapshot. O criador recebe DM; aprovados também recebem publicação no canal de aprovados configurado.
 5. `/api/v1/streamers/:discordId` retorna totais do ciclo, acumulado e até 200 itens de extrato. O site usa a sessão Discord do próprio criador. `/api/v1/staff/streamers` traz totais por pessoa para a equipe.
