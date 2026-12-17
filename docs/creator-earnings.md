@@ -23,7 +23,7 @@ Para views, valor = visualizações / 1.000 reais, convertido a centavos. Os tr�
 ## Fluxo no Discord
 
 1. O painel **Métricas** contém os botões **Métricas • Lives** e **Influencer • Posts**. **Estou On** abre o canal configurado para anúncios.
-2. O criador preenche os dados da live em duas etapas: data/início/finalização/média; depois link/visualizações/plataforma e comprovante obrigatório. A duração é calculada dos horários e aceita lives que terminam após a meia-noite.
+2. O criador preenche os dados da live em duas etapas: data/início/finalização/duração/média; depois link/visualizações e comprovante obrigatório. A duração informada é validada contra os horários e aceita lives que terminam após a meia-noite. A plataforma é identificada pelo link.
 3. O bot envia os dados e a imagem à fila específica, com **Aprovar** e **Recusar**.
 4. A decisão grava revisor, data, valor e snapshot. O criador recebe DM; aprovados também recebem publicação no canal de aprovados configurado.
 5. `/api/v1/streamers/:discordId` retorna totais do ciclo, acumulado e até 200 itens de extrato. O site usa a sessão Discord do próprio criador. `/api/v1/staff/streamers` traz totais por pessoa para a equipe.

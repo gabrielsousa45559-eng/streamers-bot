@@ -38,9 +38,9 @@ function earningModal(type: 'LIVE' | 'INFLUENCER' | 'VIEWS') {
   return modal;
 }
 function liveDetailsModal(id: string) {
-  const modal = new ModalBuilder().setCustomId(`earning:live:finish:${id}`).setTitle('LIVE • LINK E COMPROVANTE (2/2)');
-  for (const [key, label] of [['link', 'Link da live'], ['views', 'Total de visualizações'], ['platform', 'Plataforma (TikTok, Twitch...)']] as const) modal.addLabelComponents(new LabelBuilder().setLabel(label).setTextInputComponent(new TextInputBuilder().setCustomId(key).setStyle(TextInputStyle.Short).setRequired(true)));
-  return modal.addLabelComponents(new LabelBuilder().setLabel('Comprovante • envie uma foto/print').setDescription('Anexe a imagem que comprova esta live.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
+  const modal = new ModalBuilder().setCustomId(`earning:live:finish:${id}`).setTitle('LIVE • VIEWS + FOTO (2/2)');
+  for (const [key, label] of [['link', 'Link da live'], ['views', 'Total de visualizações']] as const) modal.addLabelComponents(new LabelBuilder().setLabel(label).setTextInputComponent(new TextInputBuilder().setCustomId(key).setStyle(TextInputStyle.Short).setRequired(true)));
+  return modal.addLabelComponents(new LabelBuilder().setLabel('COMPROVANTE OBRIGATÓRIO • anexe a foto/print').setDescription('Sem a imagem não é possível enviar a live para aprovação.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
 }
 function earningProofModal(type: string, id: string) {
   const modal = new ModalBuilder().setCustomId(`earning:proof:${type}:${id}`).setTitle('ANEXAR COMPROVANTE');
@@ -491,7 +491,7 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
       if (enteredDuration !== durationMinutes) return i.reply({ content: `A duração informada não bate com os horários. Entre ${startTime} e ${endTime}, a live durou ${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min.`, ephemeral: true });
       payload = { ...payload, startTime, endTime, durationMinutes, averageViewers: viewers };
       const draft = await dbResult<any>(supabase.from('creator_submission_drafts').insert(dbPayload({ streamerId: streamer.id, submissionType: 'LIVE', payload })).select('*').single());
-      return i.reply({ content: `**Etapa 1/2 salva:** duração de ${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min. Clique abaixo para preencher link, visualizações e plataforma, e anexar o **comprovante obrigatório**.`, components: [new ActionRowBuilder<any>().addComponents(button(`earning:live:proof:${draft.id}`, 'Etapa 2/2 • Comprovante', ButtonStyle.Primary, '📎'))], ephemeral: true });
+      return i.reply({ content: `**Etapa 1/2 salva:** duração de ${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min. Clique abaixo para informar o link e as visualizações e anexar a **foto/print obrigatório**.`, components: [new ActionRowBuilder<any>().addComponents(button(`earning:live:proof:${draft.id}`, 'Etapa 2/2 • Views + comprovante', ButtonStyle.Primary, '📎'))], ephemeral: true });
     } else if (type === 'INFLUENCER') {
       const link = validHttpUrl(i.fields.getTextInputValue('link'));
       if (!link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
@@ -518,10 +518,9 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     if (!draft || !streamer) return i.reply({ content: 'Este formulário expirou. Inicie um novo registro pelo painel.', ephemeral: true });
     const link = validHttpUrl(i.fields.getTextInputValue('link'));
     const views = nonNegative(i.fields.getTextInputValue('views'));
-    const platform = i.fields.getTextInputValue('platform').trim();
-    if (!link || views === null || !platform) return i.reply({ content: 'Informe um link válido, a quantidade de visualizações e a plataforma.', ephemeral: true });
+    if (!link || views === null) return i.reply({ content: 'Informe um link válido e a quantidade de visualizações.', ephemeral: true });
     const uploaded = i.fields.getUploadedFiles('proof', true).first();
-    const payload = { ...(draft.payload as Record<string, unknown>), link, totalViews: views, platform };
+    const payload = { ...(draft.payload as Record<string, unknown>), link, totalViews: views };
     await submitCreatorRecord(client, i, guildId, 'LIVE', streamer, payload, uploaded);
     await dbResult(supabase.from('creator_submission_drafts').delete().eq('id', draftId));
     return;

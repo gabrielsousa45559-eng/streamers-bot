@@ -66,7 +66,7 @@ function fallbackBody(kind: PublicPanelKind): string {
     REQUIREMENTS: '', BENEFITS: '', RULES: '', VOUCHER_RULES: '',
     APPLICATION: '✨ **Sua próxima história na Distrito começa aqui.**\n\nConte pra gente quem você é como criador, mostre seu perfil e aguarde a avaliação da equipe. O formulário é respondido no privado do Discord.\n\nAntes de começar, consulte os botões de **Requisitos**, **Benefícios**, **Regras & Metas** e **Voucher** logo abaixo.',
     LIVE: 'Clique em **Estou On** para informar seu nome, ID na cidade e link da live. A divulgação será publicada neste canal com seu arroba. Use **Encerrar Live** ao terminar.',
-    METRICS: 'Registre suas lives em **Métricas • Lives** e publicações em **Influencer • Posts**. Para anunciar uma transmissão ao vivo no Discord, use **Estou On**. O formulário da live pede data, início, finalização, horas, média de espectadores, visualizações, link e comprovante obrigatório.',
+    METRICS: 'Registre suas lives em **Métricas • Lives** e publicações em **Influencer • Posts**. Para anunciar uma transmissão ao vivo no Discord, use **Estou On**. O formulário da live pede data, início, finalização, duração, média de espectadores, link e comprovante. Na etapa 2, informe as visualizações e anexe a foto obrigatória para análise.',
     ABSENCE: 'Avise o motivo e a previsão de retorno. O período registrado será considerado ao acompanhar suas metas.',
     CAM_REQUEST: 'Use este painel para solicitar acesso a Cam. A equipe analisa o pedido e envia a decisão por mensagem privada.',
     DV_REQUEST: 'Use este painel para solicitar DV. A equipe analisa o pedido e envia a decisão por mensagem privada.',
@@ -110,7 +110,8 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
   const title = saved?.title ?? panelTitles[kind];
   const oldMetricsBody = 'Informe seu nome, ID e duração em horas e minutos. Anexe o print da transmissão no formulário. A imagem e os dados seguem para aprovação; só horas aprovadas entram nas metas e no ranking.';
   const previousMetricsBody = 'Registre sua atividade pela categoria correspondente: **Lives • Streamer**, **Posts • Influencer** ou **Views**. Lives e posts têm filas de aprovação próprias; views geram bonificação separada. Os ganhos aprovados aparecem no seu painel pessoal e no painel da equipe.';
-  const refreshDefaultBody = kind === 'METRICS' && (!saved?.body || saved.body === oldMetricsBody || saved.body === previousMetricsBody)
+  const lastDefaultMetricsBody = 'Registre suas lives em **Métricas • Lives** e publicações em **Influencer • Posts**. Para anunciar uma transmissão ao vivo no Discord, use **Estou On**. O formulário da live pede data, início, finalização, horas, média de espectadores, visualizações, link e comprovante obrigatório.';
+  const refreshDefaultBody = kind === 'METRICS' && (!saved?.body || saved.body === oldMetricsBody || saved.body === previousMetricsBody || saved.body === lastDefaultMetricsBody)
     || kind === 'REQUIREMENTS' && typeof saved?.body === 'string' && saved.body.startsWith('📽️ **PROGRAMA DE VOUCHERS — CRIADORES DISTRITO RP**') && !saved.body.includes('Meta mensal para solicitar voucher')
     || kind === 'VOUCHER_RULES' && typeof saved?.body === 'string' && saved.body.startsWith('🧧 **REGRAS DE USO DO VOUCHER**') && !saved.body.includes('Crédito por dia');
   const body = refreshDefaultBody ? fallbackBody(kind) : saved?.body ?? fallbackBody(kind);
@@ -131,7 +132,8 @@ export async function publishPanel(client: Client, guildId: string, kind: Public
     message.flags.has(MessageFlags.IsComponentsV2) && JSON.stringify(message.components).includes(title)
   ));
   const message = old ? await old.edit(payload) : await channel.send(payload);
-  const persisted = saved ? { channelId, messageId: message.id, ...(refreshDefaultBody ? { body: fallbackBody(kind) } : {}) } : { guildId, kind, title: panelTitles[kind], body: fallbackBody(kind), channelId, messageId: message.id };
+  // Sempre inclua a chave composta no upsert; sem guild_id/kind o PostgREST tenta inserir uma linha inválida.
+  const persisted = { guildId, kind, title: saved?.title ?? panelTitles[kind], body: refreshDefaultBody ? fallbackBody(kind) : saved?.body ?? fallbackBody(kind), channelId, messageId: message.id, ...(saved?.imageUrl ? { imageUrl: saved.imageUrl } : {}) };
   await dbResult(supabase.from('panel_contents').upsert(dbPayload(persisted), { onConflict: 'guild_id,kind' }).select('*').single());
   return message;
 }
