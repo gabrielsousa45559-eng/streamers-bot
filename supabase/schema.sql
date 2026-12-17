@@ -311,3 +311,6 @@ alter table public.creator_approval_logs enable row level security;
 grant usage on schema public to service_role;
 grant all privileges on public.influencer_posts, public.view_submissions, public.creator_submission_drafts, public.live_daily_earnings, public.creator_approval_logs to service_role;
 grant execute on function public.recalculate_live_day(text, date) to service_role;
+
+alter table public.metric_submissions
+  add column if not exists total_views bigint not null default 0 check (total_views >= 0);

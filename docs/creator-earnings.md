@@ -3,7 +3,7 @@
 ## Modelo de dados
 
 - `streamers`: identidade Discord/cidade, nível e `creator_type` (`STREAMER` ou `INFLUENCER`).
-- `metric_submissions`: lives. Guarda data real da live, hora de início, minutos, média de espectadores, link, plataforma, comprovante, estado e revisão.
+- `metric_submissions`: lives. Guarda data real da live, hora de início, minutos, média de espectadores, visualizações totais, link, plataforma, comprovante, estado e revisão.
 - `live_daily_earnings`: agregado por criador e dia. A RPC `recalculate_live_day` recalcula minutos elegíveis, média ponderada e valor ao aprovar ou recusar uma live daquele dia.
 - `influencer_posts`: posts com data de publicação, plataforma, link, interações, comprovante e estado. Índice único impede mais de um post pendente/aprovado por criador e dia; um post recusado pode ser corrigido e reenviado.
 - `view_submissions`: visualizações, data do conteúdo, plataforma, link, comprovante, estado e valor calculado.
@@ -30,7 +30,7 @@ Para views, valor = visualizações / 1.000 reais, convertido a centavos. Os tr�
 
 ## Instalação e conferência
 
-1. No banco já existente, execute uma vez `supabase/migrations/20261217_creator_earnings.sql` em Supabase → SQL Editor → New query → Run. Para uma instalação nova, `supabase/schema.sql` já inclui essa migração.
+1. No banco atual, se ainda não aplicou, execute `supabase/migrations/20261217_creator_earnings.sql` e depois `supabase/migrations/20261217_live_total_views.sql` em Supabase → SQL Editor → New query → Run. Para uma instalação nova, `supabase/schema.sql` já inclui ambas.
 2. Atualize/reinicie o bot e o site. Rode `npm run commands` no bot para publicar a nova opção Influencer no formulário e os botões atuais do painel; depois use `/config publicar metricas` no canal do painel para atualizar a mensagem.
 3. Configure as filas novas em `/config canal`: `influencerReviewChannelId`, `influencerApprovedChannelId`, `viewsReviewChannelId`, `viewsApprovedChannelId`. A revisão/aprovação de lives segue os canais de métricas já existentes.
 4. Rode `npm run test:earnings` para a suíte das regras puras e `npm run build` para compilar o bot. Os testes cobrem 1h40, 1h + 1h com ponderação, corte cronológico acima de 2h, datas retroativas, post duplicado, limites de engajamento e valores de views.

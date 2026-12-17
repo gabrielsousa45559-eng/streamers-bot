@@ -38,7 +38,7 @@ async function panelControls(guildId: string, kind: PublicPanelKind) {
   switch (kind) {
     case 'APPLICATION': actions.push(button('form:start', 'Iniciar Formulário', ButtonStyle.Primary, '📝')); break;
     case 'LIVE': actions.push(button('live:start', 'Estou On', ButtonStyle.Success, '🔴'), button('live:stop', 'Encerrar Live', ButtonStyle.Secondary, '⏹️')); break;
-    case 'METRICS': actions.push(button('metric:start', 'Lives • Streamer', ButtonStyle.Primary, '📊'), button('influencer:start', 'Posts • Influencer', ButtonStyle.Secondary, '📸'), button('views:start', 'Registrar Views', ButtonStyle.Secondary, '👀')); break;
+    case 'METRICS': actions.push(button('metric:start', 'Lives • Streamer', ButtonStyle.Primary, '📊'), button('influencer:start', 'Influencer • Posts', ButtonStyle.Secondary, '📸'), button('views:start', 'Views • Visualizações', ButtonStyle.Secondary, '👀')); break;
     case 'RANKING': actions.push(button('ranking:show', 'Ver Ranking', ButtonStyle.Primary, '🏆')); break;
     case 'ABSENCE': actions.push(button('absence:start', 'Registrar Ausência', ButtonStyle.Secondary, '🌙')); break;
     case 'CAM_REQUEST': actions.push(button('request:CAM', 'Solicitar Cam', ButtonStyle.Secondary, '🎥')); break;
@@ -52,6 +52,7 @@ async function panelControls(guildId: string, kind: PublicPanelKind) {
       ? [linkButton(`https://discord.com/channels/${guildId}/${targetChannel}`, label, emoji)] : [];
   });
   if (kind === 'APPLICATION' && actions.length && links.length) return [row(actions[0]!, links[0]!), row(...links.slice(1))];
+  if (kind === 'METRICS' && actions.length) return [row(actions[0]!), row(...actions.slice(1), ...links)];
   const components = [...actions, ...links];
   const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   for (let index = 0; index < components.length; index += 5) rows.push(row(...components.slice(index, index + 5)));

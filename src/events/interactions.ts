@@ -29,12 +29,18 @@ function makeModal(id: string, title: string, fields: Field[]) { return new Moda
 function earningModal(type: 'LIVE' | 'INFLUENCER' | 'VIEWS') {
   const modal = new ModalBuilder().setCustomId(`earning:${type.toLowerCase()}`).setTitle(type === 'LIVE' ? 'MÉTRICA • LIVE' : type === 'INFLUENCER' ? 'MÉTRICA • POST' : 'MÉTRICA • VIEWS');
   const inputs: Array<{ id: string; label: string; placeholder?: string }> = type === 'LIVE'
-    ? [{ id: 'dateTime', label: 'Data e início (DD/MM/AAAA HH:mm)' }, { id: 'duration', label: 'Duração HH:mm' }, { id: 'viewers', label: 'Média de espectadores' }, { id: 'link', label: 'Link da live' }]
+    ? [{ id: 'date', label: 'Data DD/MM/AAAA ou AAAA-MM-DD' }, { id: 'start', label: 'Horário de início HH:mm' }, { id: 'duration', label: 'Duração HH:mm' }, { id: 'viewers', label: 'Média de espectadores' }]
     : type === 'INFLUENCER'
-      ? [{ id: 'date', label: 'Data de publicação DD/MM/AAAA' }, { id: 'link', label: 'Link do post' }, { id: 'engagement', label: 'Curtidas, comentários, reposts', placeholder: 'Ex.: 100, 20, 5' }]
-      : [{ id: 'date', label: 'Data do conteúdo DD/MM/AAAA' }, { id: 'link', label: 'Link do conteúdo' }, { id: 'views', label: 'Total de visualizações' }];
+      ? [{ id: 'date', label: 'Data de publicação DD/MM/AAAA' }, { id: 'link', label: 'Link do post' }, { id: 'engagement', label: 'Curtidas, comentários, reposts', placeholder: 'Ex.: 100, 20, 5' }, { id: 'platform', label: 'Plataforma do post' }]
+      : [{ id: 'date', label: 'Data do conteúdo DD/MM/AAAA' }, { id: 'link', label: 'Link do conteúdo' }, { id: 'views', label: 'Total de visualizações' }, { id: 'platform', label: 'Plataforma do conteúdo' }];
   for (const input of inputs) { const field = new TextInputBuilder().setCustomId(input.id).setStyle(TextInputStyle.Short).setRequired(true); if (input.placeholder) field.setPlaceholder(input.placeholder); modal.addLabelComponents(new LabelBuilder().setLabel(input.label).setTextInputComponent(field)); }
-  return modal.addLabelComponents(new LabelBuilder().setLabel('Comprovante • envie uma foto/print').setDescription('Anexe a imagem que comprova esta live ou publicação.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
+  if (type !== 'LIVE') modal.addLabelComponents(new LabelBuilder().setLabel('Comprovante • envie uma foto/print').setDescription('Anexe a imagem que comprova este post/conteúdo.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
+  return modal;
+}
+function liveDetailsModal(id: string) {
+  const modal = new ModalBuilder().setCustomId(`earning:live:finish:${id}`).setTitle('MÉTRICA • LIVE • COMPROVANTE');
+  for (const [key, label] of [['link', 'Link da live'], ['views', 'Total de visualizações'], ['platform', 'Plataforma (TikTok, Twitch...)']] as const) modal.addLabelComponents(new LabelBuilder().setLabel(label).setTextInputComponent(new TextInputBuilder().setCustomId(key).setStyle(TextInputStyle.Short).setRequired(true)));
+  return modal.addLabelComponents(new LabelBuilder().setLabel('Comprovante • envie uma foto/print').setDescription('Anexe a imagem que comprova esta live.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
 }
 function earningProofModal(type: string, id: string) {
   const modal = new ModalBuilder().setCustomId(`earning:proof:${type}:${id}`).setTitle('ANEXAR COMPROVANTE');
@@ -241,6 +247,13 @@ async function handleButton(client: Client, i: ButtonInteraction) {
   if (i.customId === 'metric:start') return i.showModal(earningModal('LIVE'));
   if (i.customId === 'influencer:start') return i.showModal(earningModal('INFLUENCER'));
   if (i.customId === 'views:start') return i.showModal(earningModal('VIEWS'));
+  if (i.customId.startsWith('earning:live:proof:')) {
+    const draftId = i.customId.split(':').at(-1)!;
+    const streamer = i.guildId ? await creatorProfile(i.guildId, i.user.id) : null;
+    const draft = streamer && await dbResult<any>(supabase.from('creator_submission_drafts').select('*').eq('id', draftId).eq('streamer_id', streamer.id).eq('submission_type', 'LIVE').gt('expires_at', new Date().toISOString()).maybeSingle());
+    if (!draft) return i.reply({ content: 'Este formulário expirou. Inicie um novo registro pelo painel.', ephemeral: true });
+    return i.showModal(liveDetailsModal(draftId));
+  }
   if (i.customId.startsWith('earning:proof:')) {
     const [, , type, id] = i.customId.split(':');
     const draft = await dbResult<any>(supabase.from('creator_submission_drafts').select('*').eq('id', id).eq('streamer_id', (await creatorProfile(i.guildId!, i.user.id))?.id ?? '').gt('expires_at', new Date().toISOString()).maybeSingle());
@@ -376,13 +389,13 @@ async function submitCreatorRecord(client: Client, i: ModalSubmitInteraction, gu
   const file = Buffer.from(await response.arrayBuffer());
   if (file.length > 10 * 1024 * 1024) throw new Error('O print precisa ter no máximo 10 MB.');
   const safeName = (uploaded.name || 'comprovante.png').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const platform = platformFromUrl(payload.link);
+  const platform = typeof payload.platform === 'string' && payload.platform.trim() ? payload.platform.trim() : platformFromUrl(payload.link);
   const recordPayload: Record<string, unknown> = { streamerId: streamer.id, platform, proofUrl: uploaded.url, submittedById: i.user.id };
   let table: string, title: string, details: string;
   if (type === 'LIVE') {
     table = 'metric_submissions'; title = 'LIVE • AGUARDANDO APROVAÇÃO';
-    Object.assign(recordPayload, { displayName: streamer.displayName, cityId: streamer.cityId, liveDate: payload.date, startTime: payload.startTime, durationMinutes: payload.durationMinutes, averageViewers: payload.averageViewers, liveLink: payload.link });
-    details = `**Data/hora:** ${payload.date} • ${payload.startTime}\n**Duração:** ${Math.floor(payload.durationMinutes / 60)}h ${payload.durationMinutes % 60}min\n**Média de espectadores:** ${payload.averageViewers}\n**Plataforma:** ${platform}\n[ Abrir live ](${payload.link})`;
+    Object.assign(recordPayload, { displayName: streamer.displayName, cityId: streamer.cityId, liveDate: payload.date, startTime: payload.startTime, durationMinutes: payload.durationMinutes, averageViewers: payload.averageViewers, totalViews: payload.totalViews, liveLink: payload.link });
+    details = `**Data:** ${payload.date} • **Início:** ${payload.startTime}\n**Duração:** ${Math.floor(payload.durationMinutes / 60)}h ${payload.durationMinutes % 60}min\n**Média de espectadores:** ${payload.averageViewers} • **Visualizações:** ${Number(payload.totalViews).toLocaleString('pt-BR')}\n**Plataforma:** ${platform}\n[ Abrir live ](${payload.link})`;
   } else if (type === 'INFLUENCER') {
     table = 'influencer_posts'; title = 'POST INFLUENCER • AGUARDANDO APROVAÇÃO';
     Object.assign(recordPayload, { publishedDate: payload.date, postLink: payload.link, likes: payload.likes, comments: payload.comments, shares: payload.shares });
@@ -462,37 +475,50 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     if (!streamer) return i.reply({ content: 'Seu perfil ainda não está ativo. Aguarde a aprovação do formulário pela equipe.', ephemeral: true });
     if (type === 'LIVE' && streamer.creatorType !== 'STREAMER') return i.reply({ content: 'Este fluxo de lives é exclusivo da categoria Streamer.', ephemeral: true });
     if (type === 'INFLUENCER' && streamer.creatorType !== 'INFLUENCER') return i.reply({ content: 'Este fluxo de posts é exclusivo da categoria Influencer.', ephemeral: true });
-    const uploaded = i.fields.getUploadedFiles('proof', true).first();
-    let dateInput = type === 'LIVE' ? '' : i.fields.getTextInputValue('date');
-    let startTime = '';
-    if (type === 'LIVE') {
-      const dateTime = /^(.*?)\s+(\d{2}:\d{2})$/.exec(i.fields.getTextInputValue('dateTime').trim());
-      if (!dateTime) return i.reply({ content: 'Informe data e início juntos. Exemplo: 17/12/2026 19:30.', ephemeral: true });
-      dateInput = dateTime[1]!;
-      startTime = dateTime[2]!;
-    }
-    const date = parseCreatorDate(dateInput);
+    const date = parseCreatorDate(i.fields.getTextInputValue('date'));
     if (!date) return i.reply({ content: 'Data inválida. Use DD/MM/AAAA ou YYYY-MM-DD.', ephemeral: true });
-    let payload: Record<string, any> = { date, link: validHttpUrl(i.fields.getTextInputValue('link')) };
-    if (!payload.link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
+    let payload: Record<string, any> = { date };
     if (type === 'LIVE') {
       const durationMinutes = parseDuration(i.fields.getTextInputValue('duration'));
       const viewers = Number(i.fields.getTextInputValue('viewers'));
+      const startTime = i.fields.getTextInputValue('start').trim();
       if (!durationMinutes || !isValidClockTime(startTime) || !Number.isFinite(viewers) || viewers < 0) return i.reply({ content: 'Confira o horário HH:mm, a duração HH:mm e a média de espectadores.', ephemeral: true });
       payload = { ...payload, startTime, durationMinutes, averageViewers: viewers };
+      const draft = await dbResult<any>(supabase.from('creator_submission_drafts').insert(dbPayload({ streamerId: streamer.id, submissionType: 'LIVE', payload })).select('*').single());
+      return i.reply({ content: 'Dados da live salvos. Na próxima etapa, informe o link, as visualizações e anexe o comprovante.', components: [new ActionRowBuilder<any>().addComponents(button(`earning:live:proof:${draft.id}`, 'Continuar • link e comprovante', ButtonStyle.Primary, '📎'))], ephemeral: true });
     } else if (type === 'INFLUENCER') {
+      const link = validHttpUrl(i.fields.getTextInputValue('link'));
+      if (!link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
       const engagement = /^(\d+)\s*[,/]\s*(\d+)\s*[,/]\s*(\d+)$/.exec(i.fields.getTextInputValue('engagement').trim());
       const likes = engagement ? nonNegative(engagement[1]!) : null, comments = engagement ? nonNegative(engagement[2]!) : null, shares = engagement ? nonNegative(engagement[3]!) : null;
       if (likes === null || comments === null || shares === null) return i.reply({ content: 'Informe as interações no formato curtidas, comentários, reposts. Exemplo: 100, 20, 5.', ephemeral: true });
       const existing = await dbResult<any[]>(supabase.from('influencer_posts').select('published_date').eq('streamer_id', streamer.id).eq('published_date', date).neq('status', 'REJECTED').limit(1));
       if (existing.length) return i.reply({ content: 'Já existe um post registrado para essa data de publicação. Cada criador pode enviar um por dia.', ephemeral: true });
-      payload = { ...payload, likes, comments, shares };
+      payload = { ...payload, link, likes, comments, shares, platform: i.fields.getTextInputValue('platform').trim() };
     } else {
+      const link = validHttpUrl(i.fields.getTextInputValue('link'));
       const views = nonNegative(i.fields.getTextInputValue('views'));
+      if (!link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
       if (views === null) return i.reply({ content: 'Views deve ser um número inteiro igual ou maior que zero.', ephemeral: true });
-      payload = { ...payload, views };
+      payload = { ...payload, link, views, platform: i.fields.getTextInputValue('platform').trim() };
     }
+    const uploaded = i.fields.getUploadedFiles('proof', true).first();
     return submitCreatorRecord(client, i, guildId, type, streamer, payload, uploaded);
+  }
+  if (i.customId.startsWith('earning:live:finish:')) {
+    const draftId = i.customId.split(':').at(-1)!;
+    const streamer = await creatorProfile(guildId, i.user.id);
+    const draft = streamer && await dbResult<any>(supabase.from('creator_submission_drafts').select('*').eq('id', draftId).eq('streamer_id', streamer.id).eq('submission_type', 'LIVE').gt('expires_at', new Date().toISOString()).maybeSingle());
+    if (!draft || !streamer) return i.reply({ content: 'Este formulário expirou. Inicie um novo registro pelo painel.', ephemeral: true });
+    const link = validHttpUrl(i.fields.getTextInputValue('link'));
+    const views = nonNegative(i.fields.getTextInputValue('views'));
+    const platform = i.fields.getTextInputValue('platform').trim();
+    if (!link || views === null || !platform) return i.reply({ content: 'Informe um link válido, a quantidade de visualizações e a plataforma.', ephemeral: true });
+    const uploaded = i.fields.getUploadedFiles('proof', true).first();
+    const payload = { ...(draft.payload as Record<string, unknown>), link, totalViews: views, platform };
+    await submitCreatorRecord(client, i, guildId, 'LIVE', streamer, payload, uploaded);
+    await dbResult(supabase.from('creator_submission_drafts').delete().eq('id', draftId));
+    return;
   }
   if (i.customId.startsWith('earning:proof:')) {
     const [, , type, draftId] = i.customId.split(':');

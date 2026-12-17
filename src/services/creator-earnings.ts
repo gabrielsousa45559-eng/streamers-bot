@@ -3,6 +3,7 @@ export type LiveEntry = {
   startTime: string;
   durationMinutes: number;
   averageViewers: number;
+  totalViews?: number;
 };
 
 export type LiveAllocation = { entry: LiveEntry; consideredMinutes: number };
