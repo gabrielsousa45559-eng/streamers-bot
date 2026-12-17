@@ -49,16 +49,45 @@ function earningProofModal(type: string, id: string) {
 }
 const nonNegative = (value: string) => /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
 async function creatorProfile(guildId: string, userId: string) {
-  return dbResult<any>(supabase.from('streamers').select('*').eq('guild_id', guildId).eq('discord_id', userId).eq('active', true).maybeSingle());
+  const existing = await dbResult<any>(supabase.from('streamers').select('*').eq('guild_id', guildId).eq('discord_id', userId).eq('active', true).maybeSingle());
+  if (existing) return existing;
+
+  // Roster members already assigned a tier in Discord do not need a second application approval.
+  // Their existing tier/Influencer role is the authorization; this only creates the metrics profile.
+  const { client } = await import('../bot/client');
+  const guild = await client.guilds.fetch(guildId);
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) return null;
+  const settings = await config(guildId);
+  const roleId = (key: string, envKey: string) => {
+    const value = process.env[envKey]?.trim();
+    return value && !value.includes('[INSERIR') ? value : typeof settings[key] === 'string' ? settings[key] as string : '';
+  };
+  const influencerRoleId = roleId('influencerRoleId', 'ROLE_INFLUENCER_ID');
+  const tierRoles = [
+    ['LEVEL_4', roleId('streamerLevel4RoleId', 'ROLE_STREAMER_LEVEL_4_ID')],
+    ['LEVEL_3', roleId('streamerLevel3RoleId', 'ROLE_STREAMER_LEVEL_3_ID')],
+    ['LEVEL_2', roleId('streamerLevel2RoleId', 'ROLE_STREAMER_LEVEL_2_ID')],
+    ['LEVEL_1', roleId('streamerLevel1RoleId', 'ROLE_STREAMER_LEVEL_1_ID')],
+  ] as const;
+  const level = tierRoles.find(([, id]) => id && member.roles.cache.has(id))?.[0] ?? null;
+  const creatorType = influencerRoleId && member.roles.cache.has(influencerRoleId) ? 'INFLUENCER' : level ? 'STREAMER' : null;
+  if (!creatorType) return null;
+  const nickname = member.nickname ?? member.user.username;
+  const city = /^(.*?)\s*\|\s*(\d+)$/.exec(nickname);
+  return dbResult<any>(supabase.from('streamers').upsert(dbPayload({
+    guildId, discordId: userId, displayName: (city?.[1] || nickname).slice(0, 80), cityId: city?.[2] ?? null,
+    creatorType, level: creatorType === 'STREAMER' ? level : null, active: true, approvedAt: new Date(),
+  }), { onConflict: 'guild_id,discord_id' }).select('*').single());
 }
 async function explainMissingCreatorProfile(guildId: string, userId: string) {
-  const pending = await dbResult<any>(supabase.from('applications').select('id,status').eq('guild_id', guildId).eq('applicant_id', userId).eq('status', 'PENDING').limit(1).maybeSingle());
-  if (pending) return 'Seu formulário ainda está **aguardando aprovação**. Quando a equipe aprovar e selecionar seu nível, você poderá enviar métricas.';
-  const latest = await dbResult<any>(supabase.from('applications').select('status').eq('guild_id', guildId).eq('applicant_id', userId).order('submitted_at', { ascending: false }).limit(1).maybeSingle());
-  if (latest?.status === 'REJECTED') return 'Seu último formulário foi **reprovado**. Confira a mensagem privada com o motivo e fale com a equipe se precisar reenviá-lo.';
-  return 'Seu perfil de criador ainda não está cadastrado como aprovado. Ter um cargo no Discord, sozinho, não cria o perfil de métricas. Envie o formulário e aguarde a equipe aprovar e selecionar seu nível.';
+  return 'Não encontrei um cargo de tier ativo nesta conta. Para liberar o envio, a equipe só precisa conferir/aplicar o cargo Level 1–4 (ou Influencer) e confirmar o ID desse cargo em /config cargo. Não é necessário aprovar outro formulário: depois disso, as duas etapas vão direto para aprovação da métrica.';
 }
-const reviewSettings = { LIVE: ['metricReviewChannelId', 'metricApprovedChannelId'], INFLUENCER: ['influencerReviewChannelId', 'influencerApprovedChannelId'], VIEWS: ['viewsReviewChannelId', 'viewsApprovedChannelId'] } as const;
+const reviewSettings = {
+  LIVE: { review: 'metricReviewChannelId', approved: 'metricApprovedChannelId', reviewEnv: 'CHANNEL_METRICS_REVIEW_ID', approvedEnv: 'CHANNEL_METRICS_APPROVED_ID' },
+  INFLUENCER: { review: 'influencerReviewChannelId', approved: 'influencerApprovedChannelId', reviewEnv: 'CHANNEL_INFLUENCER_REVIEW_ID', approvedEnv: 'CHANNEL_INFLUENCER_APPROVED_ID' },
+  VIEWS: { review: 'viewsReviewChannelId', approved: 'viewsApprovedChannelId', reviewEnv: 'CHANNEL_VIEWS_REVIEW_ID', approvedEnv: 'CHANNEL_VIEWS_APPROVED_ID' },
+} as const;
 async function logCreatorDecision(guildId: string, streamerId: string, type: string, submissionId: string, approved: boolean, reviewerId: string, amountCents: number, snapshot: object, reason?: string) {
   await dbResult(supabase.from('creator_approval_logs').insert(dbPayload({ guildId, streamerId, submissionType: type, submissionId, decision: approved ? 'APPROVED' : 'REJECTED', reviewerId, reason: reason ?? null, amountCents: approved ? amountCents : 0, snapshot })));
 }
@@ -83,11 +112,27 @@ async function audit(guildId: string, action: string, actorId?: string, subjectI
   await sendConfiguredLog((await import('../bot/client')).client, guildId, 'botLogChannelId', embed(`📋 ${labels[action] ?? action}`, `**Ação:** ${action}\n**Responsável:** ${actorId ? `<@${actorId}>` : 'Sistema'}\n**Alvo/registro:** ${subject}${detailText}`)).catch(error => console.error('Falha ao publicar log de auditoria:', error));
 }
 async function reviewChannel(guildId: string, setting: string) {
-  const id = (await config(guildId))[setting];
-  if (typeof id !== 'string') throw new Error(`Configure ${setting} com /config canal antes de usar este painel.`);
-  const { client } = await import('../bot/client'); const channel = await client.channels.fetch(id);
-  if (!channel?.isTextBased() || channel.isDMBased()) throw new Error('Canal de revisão inválido.');
-  return channel;
+  const envSetting: Record<string, string> = {
+    formReviewChannelId: 'CHANNEL_FORM_REVIEW_ID', formApprovedChannelId: 'CHANNEL_FORM_APPROVED_ID',
+    metricReviewChannelId: 'CHANNEL_METRICS_REVIEW_ID', metricApprovedChannelId: 'CHANNEL_METRICS_APPROVED_ID',
+    influencerReviewChannelId: 'CHANNEL_INFLUENCER_REVIEW_ID', influencerApprovedChannelId: 'CHANNEL_INFLUENCER_APPROVED_ID',
+    viewsReviewChannelId: 'CHANNEL_VIEWS_REVIEW_ID', viewsApprovedChannelId: 'CHANNEL_VIEWS_APPROVED_ID',
+  };
+  const configured = (await config(guildId))[setting];
+  const envName = envSetting[setting] ?? '';
+  const fromEnv = envName ? process.env[envName]?.trim() : undefined;
+  const candidates = [...new Set([
+    typeof configured === 'string' ? configured : '',
+    fromEnv && !fromEnv.includes('[INSERIR') ? fromEnv : '',
+  ].filter(Boolean))];
+  if (!candidates.length) throw new Error(`Canal ${setting} não está configurado. Use /config canal ou preencha ${envName || setting} no ambiente do bot.`);
+  const { client } = await import('../bot/client');
+  for (const id of candidates) {
+    const channel = await client.channels.fetch(id).catch(() => null);
+    if (channel?.isTextBased() && !channel.isDMBased() && channel.guildId === guildId) return channel;
+    console.error(`Canal configurado ${setting} (${id}) inválido/inacessível; tentando a próxima configuração.`);
+  }
+  throw new Error(`Nenhum canal válido encontrado para ${setting}. Confira ${envName || setting} e as permissões do bot.`);
 }
 async function sendDM(client: Client, userId: string, title: string, body: string) { const user = await client.users.fetch(userId); await user.send({ embeds: [embed(title, body)] }); }
 function decisionArt() { const configured = process.env.ASSET_FORM_BANNER_PATH?.trim(); const candidate = configured ? resolve(configured) : ''; const path = candidate && existsSync(candidate) ? candidate : resolve('assets/painel-formulario.png'); return existsSync(path) ? { files: [new AttachmentBuilder(path, { name: 'distrito-formulario.png' })], image: 'attachment://distrito-formulario.png' } : { files: [], image: undefined }; }
@@ -141,8 +186,8 @@ function voucherMinimumMinutes(level: unknown) { return level === 'LEVEL_1' || l
 function durationLabel(minutes: number) { return `${Math.floor(minutes / 60)}h ${minutes % 60}min`; }
 async function showRanking(i: ButtonInteraction) { const w = bounds('week'), m = bounds('month'); const [weekly, monthly] = await Promise.all([leaderboard(w.from, w.until), leaderboard(m.from, m.until)]); const list = (rows: typeof weekly) => rows.length ? rows.map((x, n) => `**${n + 1}.** ${x.streamer.displayName ?? ''} <@${x.streamer.discordId}> — **${(x.minutes / 60).toFixed(1)}h**`).join('\n') : '_Ainda sem métricas aprovadas._'; return i.reply({ embeds: [embed('🏆 RANKING DE STREAMERS', `**SEMANA**\n${list(weekly)}\n\n**MÊS**\n${list(monthly)}`)], ephemeral: true }); }
 async function sendApprovedMetric(client: Client, guildId: string, item: Awaited<ReturnType<typeof decideMetric>>) {
-  const id = (await config(guildId)).metricApprovedChannelId; if (typeof id !== 'string') return;
-  const channel = await client.channels.fetch(id).catch(() => null); if (!channel?.isTextBased() || channel.isDMBased()) return;
+  const channel = await reviewChannel(guildId, 'metricApprovedChannelId').catch(error => { console.error('Canal de métricas aprovadas não configurado:', error); return null; });
+  if (!channel) return;
   const w = bounds('week'), m = bounds('month'); const [week, month, goal, voucherMinutes] = await Promise.all([periodMinutes(item.streamerId, w.from, w.until), periodMinutes(item.streamerId, m.from, m.until), dbResult<any>(supabase.from('guild_configs').select('*').eq('guild_id', guildId).maybeSingle()), voucherEligibleMinutes(item.streamerId, m.from, m.until)]);
   const weeklyGoal = goal?.weeklyGoalMinutes ?? 1080, monthlyGoal = goal?.monthlyGoalMinutes ?? 4320;
   const duration = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}min`;
@@ -155,7 +200,7 @@ async function handleCreatorDecision(client: Client, i: ButtonInteraction, type:
   if (!i.guildId || !i.guild) return;
   const table = type === 'LIVE' ? 'metric_submissions' : type === 'INFLUENCER' ? 'influencer_posts' : 'view_submissions';
   const pending = await dbResult<any>(supabase.from(table).select('*,streamer:streamers(*)').eq('id', id).eq('status', 'PENDING').maybeSingle());
-  if (!pending || pending.reviewMessageId !== i.message.id) throw new Error('Este envio já foi analisado ou não está disponível.');
+  if (!pending || (pending.reviewMessageId && pending.reviewMessageId !== i.message.id)) throw new Error('Este envio já foi analisado ou não está disponível.');
   let amountCents = 0;
   const item = await dbResult<any>(supabase.from(table).update(dbPayload({ status: approved ? 'APPROVED' : 'REJECTED', reviewerId: i.user.id, reviewReason: approved ? null : reason, reviewedAt: new Date() })).eq('id', id).eq('status', 'PENDING').select('*,streamer:streamers(*)').single());
   if (type === 'LIVE') {
@@ -175,7 +220,7 @@ async function handleCreatorDecision(client: Client, i: ButtonInteraction, type:
   const amountText = type === 'LIVE' ? (amountCents ? formatBRL(amountCents) : 'R$ 0,00 (dia ainda não atingiu 2h)') : formatBRL(amountCents);
   if (approved) {
     await sendDM(client, userId, `✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Seu registro de ${title.toLowerCase()} do dia ${date} foi aprovado.\n**Valor calculado:** ${amountText}`);
-    const approvedSetting = reviewSettings[type][1];
+    const approvedSetting = reviewSettings[type].approved;
     const approvedChannel = await reviewChannel(i.guildId, approvedSetting);
     await approvedChannel.send({ embeds: [embed(`✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Parabéns, <@${userId}>! Seu registro foi aprovado.\n**Data:** ${date}\n**Valor calculado:** **${amountText}**\n**Plataforma:** ${item.platform ?? '—'}`)], allowedMentions: { users: [userId] } });
   } else await sendDM(client, userId, `❌ ${title} RECUSAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Seu registro de ${title.toLowerCase()} do dia ${date} foi recusado.\n**Motivo:** ${reason ?? 'Não informado'}\nVocê pode corrigir o envio e tentar novamente.`);
@@ -418,13 +463,18 @@ async function submitCreatorRecord(client: Client, i: ModalSubmitInteraction, gu
     if (type === 'INFLUENCER' && String(error).includes('23505')) return i.editReply('Já existe um post pendente ou aprovado nessa data de publicação. Cada criador pode enviar um por dia.');
     throw error;
   }
+  let reviewMessageSent = false;
   try {
-    const channel = await reviewChannel(guildId, reviewSettings[type][0]);
+    // A fila de revisão só é criada depois que as duas etapas e o anexo obrigatório foram recebidos.
+    const channel = await reviewChannel(guildId, reviewSettings[type].review);
     const review = await channel.send({ embeds: [embed(`📨 ${title}`, `**Criador:** <@${i.user.id}>\n**Perfil:** ${streamer.displayName ?? i.user.username} • ID ${streamer.cityId ?? '—'}\n${details}\n\n**Comprovante anexado para conferência da equipe.**`).setImage(`attachment://${safeName}`)], files: [new AttachmentBuilder(file, { name: safeName })], components: [new ActionRowBuilder<any>().addComponents(button(`creator:approve:${type}:${record.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`creator:reject:${type}:${record.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
+    reviewMessageSent = true;
     await dbResult(supabase.from(table).update(dbPayload({ reviewMessageId: review.id, proofUrl: review.attachments.first()?.url ?? uploaded.url })).eq('id', record.id));
   } catch (error) {
-    await dbResult(supabase.from(table).delete().eq('id', record.id)).catch(() => undefined);
-    throw error;
+    console.error(`Falha ao encaminhar ${type} ${record.id} para a equipe:`, error);
+    // Não deixa um pendente invisível; o rascunho da etapa 1 continua disponível para tentar a etapa final novamente.
+    if (!reviewMessageSent) await dbResult(supabase.from(table).delete().eq('id', record.id)).catch(() => undefined);
+    throw new Error(`Não consegui concluir o encaminhamento para aprovação (${reviewSettings[type].reviewEnv}; protocolo ${record.id}). O envio não foi perdido: reabra a etapa do comprovante pelo botão e tente novamente após a equipe conferir o canal e as permissões.`);
   }
   await audit(guildId, `${type.toLowerCase()}.submitted`, i.user.id, record.id, { platform, date: payload.date });
   return i.editReply(`✅ Comprovante encaminhado à fila de aprovação de ${type === 'LIVE' ? 'lives' : type === 'INFLUENCER' ? 'Influencer' : 'views'}.`);
@@ -569,7 +619,7 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
       throw error;
     }
     try {
-      const channel = await reviewChannel(guildId, reviewSettings[type as keyof typeof reviewSettings][0]);
+      const channel = await reviewChannel(guildId, reviewSettings[type as keyof typeof reviewSettings].review);
       const review = await channel.send({ embeds: [embed(`📨 ${title}`, `**Criador:** <@${i.user.id}>\n**Perfil:** ${streamer.displayName ?? i.user.username} • ID ${streamer.cityId ?? '—'}\n${details}\n\n**Comprovante anexado para conferência da equipe.**`).setImage(`attachment://${safeName}`)], files: [new AttachmentBuilder(file, { name: safeName })], components: [new ActionRowBuilder<any>().addComponents(button(`creator:approve:${type}:${record.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`creator:reject:${type}:${record.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
       await dbResult(supabase.from(table).update(dbPayload({ reviewMessageId: review.id, proofUrl: review.attachments.first()?.url ?? uploaded.url })).eq('id', record.id));
     } catch (error) {
