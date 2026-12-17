@@ -7,7 +7,7 @@ import { env } from '../config';
 import { button, embed, linkButton, validHttpUrl } from '../lib/ui';
 import { finishLive, getOrCreateStreamer, leaderboard, openLive, periodMinutes, voucherEligibleMinutes } from '../services/streamers';
 import { applyConfiguredInfluencerRole, applyConfiguredStreamerRole, decideApplication, decideMetric, type StreamerLevel } from '../services/review';
-import { calculateLiveDay, formatBRL, influencerPostAmountCents, isValidClockTime, parseCreatorDate, viewsAmountCents } from '../services/creator-earnings';
+import { calculateLiveDay, formatBRL, influencerPostAmountCents, isValidClockTime, parseCreatorDate, parseDuration, viewsAmountCents } from '../services/creator-earnings';
 import { setConfig, setGoals, setPanelText } from '../services/panels';
 import { panelTitles } from '../panels/content';
 import { publicPanelKinds, publishPanel } from '../panels/publish';
@@ -27,9 +27,9 @@ const short = (id: string, label: string, required = true): Field => [id, label,
 const para = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Paragraph, required];
 function makeModal(id: string, title: string, fields: Field[]) { return new ModalBuilder().setCustomId(id).setTitle(title).addComponents(...fields.map(([key, label, style, required]) => new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setStyle(style).setRequired(required)))); }
 function earningModal(type: 'LIVE' | 'INFLUENCER' | 'VIEWS') {
-  const modal = new ModalBuilder().setCustomId(`earning:${type.toLowerCase()}`).setTitle(type === 'LIVE' ? 'MÉTRICA • LIVE' : type === 'INFLUENCER' ? 'MÉTRICA • POST' : 'MÉTRICA • VIEWS');
+  const modal = new ModalBuilder().setCustomId(`earning:${type.toLowerCase()}`).setTitle(type === 'LIVE' ? 'LIVE • DADOS (1/2)' : type === 'INFLUENCER' ? 'MÉTRICA • POST' : 'MÉTRICA • VIEWS');
   const inputs: Array<{ id: string; label: string; placeholder?: string }> = type === 'LIVE'
-    ? [{ id: 'date', label: 'Data da live DD/MM/AAAA' }, { id: 'start', label: 'Hora de início HH:mm' }, { id: 'end', label: 'Hora de finalização HH:mm' }, { id: 'viewers', label: 'Média de espectadores' }]
+    ? [{ id: 'date', label: 'Data da live DD/MM/AAAA' }, { id: 'start', label: 'Hora de início HH:mm' }, { id: 'end', label: 'Hora de finalização HH:mm' }, { id: 'duration', label: 'Duração da live HH:mm' }, { id: 'viewers', label: 'Média de espectadores' }]
     : type === 'INFLUENCER'
       ? [{ id: 'date', label: 'Data de publicação DD/MM/AAAA' }, { id: 'link', label: 'Link do post' }, { id: 'engagement', label: 'Curtidas, comentários, reposts', placeholder: 'Ex.: 100, 20, 5' }, { id: 'platform', label: 'Plataforma do post' }]
       : [{ id: 'date', label: 'Data do conteúdo DD/MM/AAAA' }, { id: 'link', label: 'Link do conteúdo' }, { id: 'views', label: 'Total de visualizações' }, { id: 'platform', label: 'Plataforma do conteúdo' }];
@@ -38,7 +38,7 @@ function earningModal(type: 'LIVE' | 'INFLUENCER' | 'VIEWS') {
   return modal;
 }
 function liveDetailsModal(id: string) {
-  const modal = new ModalBuilder().setCustomId(`earning:live:finish:${id}`).setTitle('MÉTRICA • LIVE • COMPROVANTE');
+  const modal = new ModalBuilder().setCustomId(`earning:live:finish:${id}`).setTitle('LIVE • LINK E COMPROVANTE (2/2)');
   for (const [key, label] of [['link', 'Link da live'], ['views', 'Total de visualizações'], ['platform', 'Plataforma (TikTok, Twitch...)']] as const) modal.addLabelComponents(new LabelBuilder().setLabel(label).setTextInputComponent(new TextInputBuilder().setCustomId(key).setStyle(TextInputStyle.Short).setRequired(true)));
   return modal.addLabelComponents(new LabelBuilder().setLabel('Comprovante • envie uma foto/print').setDescription('Anexe a imagem que comprova esta live.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
 }
@@ -482,14 +482,16 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
       const viewers = Number(i.fields.getTextInputValue('viewers'));
       const startTime = i.fields.getTextInputValue('start').trim();
       const endTime = i.fields.getTextInputValue('end').trim();
-      if (!isValidClockTime(startTime) || !isValidClockTime(endTime) || !Number.isFinite(viewers) || viewers < 0) return i.reply({ content: 'Confira os horários de início e finalização (HH:mm) e a média de espectadores.', ephemeral: true });
+      const enteredDuration = parseDuration(i.fields.getTextInputValue('duration'));
+      if (!isValidClockTime(startTime) || !isValidClockTime(endTime) || !enteredDuration || !Number.isFinite(viewers) || viewers < 0) return i.reply({ content: 'Confira início e finalização (HH:mm), duração (HH:mm) e média de espectadores.', ephemeral: true });
       const toMinutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
       let durationMinutes = toMinutes(endTime) - toMinutes(startTime);
       if (durationMinutes < 0) durationMinutes += 24 * 60; // Live que terminou depois da meia-noite.
       if (durationMinutes === 0) return i.reply({ content: 'O horário de finalização precisa ser diferente do início.', ephemeral: true });
+      if (enteredDuration !== durationMinutes) return i.reply({ content: `A duração informada não bate com os horários. Entre ${startTime} e ${endTime}, a live durou ${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min.`, ephemeral: true });
       payload = { ...payload, startTime, endTime, durationMinutes, averageViewers: viewers };
       const draft = await dbResult<any>(supabase.from('creator_submission_drafts').insert(dbPayload({ streamerId: streamer.id, submissionType: 'LIVE', payload })).select('*').single());
-      return i.reply({ content: `Dados da live salvos (${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min). Na próxima etapa, informe o link, as visualizações e anexe o comprovante obrigatório.`, components: [new ActionRowBuilder<any>().addComponents(button(`earning:live:proof:${draft.id}`, 'Continuar • link e comprovante', ButtonStyle.Primary, '📎'))], ephemeral: true });
+      return i.reply({ content: `**Etapa 1/2 salva:** duração de ${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min. Clique abaixo para preencher link, visualizações e plataforma, e anexar o **comprovante obrigatório**.`, components: [new ActionRowBuilder<any>().addComponents(button(`earning:live:proof:${draft.id}`, 'Etapa 2/2 • Comprovante', ButtonStyle.Primary, '📎'))], ephemeral: true });
     } else if (type === 'INFLUENCER') {
       const link = validHttpUrl(i.fields.getTextInputValue('link'));
       if (!link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
