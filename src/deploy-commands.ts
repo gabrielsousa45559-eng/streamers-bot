@@ -12,7 +12,10 @@ const commands = [
   new SlashCommandBuilder().setName('config').setDescription('Configurar e publicar os painéis permanentes do Distrito RP')
     .addSubcommandGroup(group => {
       group.setName('publicar').setDescription('Publicar ou atualizar um painel');
-      for (const kind of publicPanelKinds) group.addSubcommand(sub => sub.setName(kind.toLowerCase().replaceAll('_', '-')).setDescription(`Painel: ${labels[kind]}`).addChannelOption(option => option.setName('canal').setDescription('Canal onde fica este painel').setRequired(true).addChannelTypes(ChannelType.GuildText)));
+      for (const kind of publicPanelKinds) {
+        const commandName = kind === 'METRICS' ? 'metricas' : kind.toLowerCase().replaceAll('_', '-');
+        group.addSubcommand(sub => sub.setName(commandName).setDescription(`Painel: ${labels[kind]}`).addChannelOption(option => option.setName('canal').setDescription('Canal onde fica este painel').setRequired(true).addChannelTypes(ChannelType.GuildText)));
+      }
       return group;
     })
     .addSubcommand(sub => sub.setName('editar-texto').setDescription('Altera texto de um painel (Staff)').addStringOption(option => option.setName('painel').setDescription('Qual painel').setRequired(true).addChoices(...publicPanelKinds.map(kind => ({ name: labels[kind], value: kind })))).addStringOption(option => option.setName('titulo').setDescription('Novo título').setRequired(true).setMaxLength(256)).addStringOption(option => option.setName('texto').setDescription('Novo corpo do painel').setRequired(true).setMaxLength(4000)))
