@@ -38,7 +38,7 @@ async function panelControls(guildId: string, kind: PublicPanelKind) {
   switch (kind) {
     case 'APPLICATION': actions.push(button('form:start', 'Iniciar Formulário', ButtonStyle.Primary, '📝')); break;
     case 'LIVE': actions.push(button('live:start', 'Estou On', ButtonStyle.Success, '🔴'), button('live:stop', 'Encerrar Live', ButtonStyle.Secondary, '⏹️')); break;
-    case 'METRICS': actions.push(button('metric:start', 'Registrar Métricas', ButtonStyle.Primary, '📊')); break;
+    case 'METRICS': actions.push(button('metric:start', 'Lives • Streamer', ButtonStyle.Primary, '📊'), button('influencer:start', 'Posts • Influencer', ButtonStyle.Secondary, '📸'), button('views:start', 'Registrar Views', ButtonStyle.Secondary, '👀')); break;
     case 'RANKING': actions.push(button('ranking:show', 'Ver Ranking', ButtonStyle.Primary, '🏆')); break;
     case 'ABSENCE': actions.push(button('absence:start', 'Registrar Ausência', ButtonStyle.Secondary, '🌙')); break;
     case 'CAM_REQUEST': actions.push(button('request:CAM', 'Solicitar Cam', ButtonStyle.Secondary, '🎥')); break;
@@ -65,7 +65,7 @@ function fallbackBody(kind: PublicPanelKind): string {
     REQUIREMENTS: '', BENEFITS: '', RULES: '', VOUCHER_RULES: '',
     APPLICATION: '✨ **Sua próxima história na Distrito começa aqui.**\n\nConte pra gente quem você é como criador, mostre seu perfil e aguarde a avaliação da equipe. O formulário é respondido no privado do Discord.\n\nAntes de começar, consulte os botões de **Requisitos**, **Benefícios**, **Regras & Metas** e **Voucher** logo abaixo.',
     LIVE: 'Clique em **Estou On** para informar seu nome, ID na cidade e link da live. A divulgação será publicada neste canal com seu arroba. Use **Encerrar Live** ao terminar.',
-    METRICS: 'Informe seu nome, ID e duração em horas e minutos. Anexe o print da transmissão no formulário. Após aprovação, as horas completas contam para as metas e o ranking mensal do site. Para o voucher, cada métrica aprovada contribui com no máximo 2 horas por ciclo; o painel de aprovação mostra os totais e quanto falta para as metas semanal e mensal.',
+    METRICS: 'Registre sua atividade pela categoria correspondente: **Lives • Streamer**, **Posts • Influencer** ou **Views**. Lives e posts têm filas de aprovação próprias; views geram bonificação separada. Os ganhos aprovados aparecem no seu painel pessoal e no painel da equipe.',
     ABSENCE: 'Avise o motivo e a previsão de retorno. O período registrado será considerado ao acompanhar suas metas.',
     CAM_REQUEST: 'Use este painel para solicitar acesso a Cam. A equipe analisa o pedido e envia a decisão por mensagem privada.',
     DV_REQUEST: 'Use este painel para solicitar DV. A equipe analisa o pedido e envia a decisão por mensagem privada.',

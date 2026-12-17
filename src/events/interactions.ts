@@ -6,7 +6,8 @@ import { dbPayload, dbResult, supabase } from '../db';
 import { env } from '../config';
 import { button, embed, linkButton, validHttpUrl } from '../lib/ui';
 import { finishLive, getOrCreateStreamer, leaderboard, openLive, periodMinutes, voucherEligibleMinutes } from '../services/streamers';
-import { applyConfiguredStreamerRole, decideApplication, decideMetric, type StreamerLevel } from '../services/review';
+import { applyConfiguredInfluencerRole, applyConfiguredStreamerRole, decideApplication, decideMetric, type StreamerLevel } from '../services/review';
+import { calculateLiveDay, formatBRL, influencerPostAmountCents, isValidClockTime, parseCreatorDate, parseDuration, viewsAmountCents } from '../services/creator-earnings';
 import { setConfig, setGoals, setPanelText } from '../services/panels';
 import { panelTitles } from '../panels/content';
 import { publicPanelKinds, publishPanel } from '../panels/publish';
@@ -25,13 +26,23 @@ type Field = [string, string, TextInputStyle, boolean];
 const short = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Short, required];
 const para = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Paragraph, required];
 function makeModal(id: string, title: string, fields: Field[]) { return new ModalBuilder().setCustomId(id).setTitle(title).addComponents(...fields.map(([key, label, style, required]) => new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setStyle(style).setRequired(required)))); }
-function makeMetricModal() {
-  return new ModalBuilder().setCustomId('metric:submit').setTitle('REGISTRAR MÉTRICAS').addComponents(
-    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('name').setLabel('Nome do streamer').setStyle(TextInputStyle.Short).setRequired(true)),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('city').setLabel('ID na cidade').setStyle(TextInputStyle.Short).setRequired(true)),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('hours').setLabel('Horas transmitidas (sem limite)').setStyle(TextInputStyle.Short).setRequired(true)),
-    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('minutes').setLabel('Minutos (0 a 59)').setStyle(TextInputStyle.Short).setRequired(true)),
-  ).addLabelComponents(new LabelBuilder().setLabel('Print / comprovante da live').setDescription('Anexe uma imagem; ela será enviada apenas ao canal de aprovação.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
+function earningModal(type: 'LIVE' | 'INFLUENCER' | 'VIEWS') {
+  if (type === 'LIVE') return makeModal('earning:live', 'MÉTRICA • LIVE', [short('date', 'Data DD/MM/AAAA ou AAAA-MM-DD'), short('start', 'Início HH:mm'), short('duration', 'Duração HH:mm'), short('viewers', 'Média de espectadores'), short('link', 'Link da live')]);
+  if (type === 'INFLUENCER') return makeModal('earning:influencer', 'MÉTRICA • POST', [short('date', 'Data do post DD/MM/AAAA'), short('link', 'Link do post'), short('likes', 'Curtidas'), short('comments', 'Comentários'), short('shares', 'Reposts / compartilhamentos')]);
+  return makeModal('earning:views', 'MÉTRICA • VIEWS', [short('date', 'Data do conteúdo DD/MM/AAAA'), short('link', 'Link do conteúdo'), short('views', 'Total de visualizações'), short('platform', 'Plataforma')]);
+}
+function earningProofModal(type: string, id: string) {
+  const modal = new ModalBuilder().setCustomId(`earning:proof:${type}:${id}`).setTitle('ANEXAR COMPROVANTE');
+  if (type !== 'VIEWS') modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('platform').setLabel('Plataforma (TikTok, Twitch...)').setStyle(TextInputStyle.Short).setRequired(true)));
+  return modal.addLabelComponents(new LabelBuilder().setLabel('Print / comprovante').setDescription('Anexe uma imagem para a equipe revisar.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
+}
+const nonNegative = (value: string) => /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+async function creatorProfile(guildId: string, userId: string) {
+  return dbResult<any>(supabase.from('streamers').select('*').eq('guild_id', guildId).eq('discord_id', userId).eq('active', true).maybeSingle());
+}
+const reviewSettings = { LIVE: ['metricReviewChannelId', 'metricApprovedChannelId'], INFLUENCER: ['influencerReviewChannelId', 'influencerApprovedChannelId'], VIEWS: ['viewsReviewChannelId', 'viewsApprovedChannelId'] } as const;
+async function logCreatorDecision(guildId: string, streamerId: string, type: string, submissionId: string, approved: boolean, reviewerId: string, amountCents: number, snapshot: object, reason?: string) {
+  await dbResult(supabase.from('creator_approval_logs').insert(dbPayload({ guildId, streamerId, submissionType: type, submissionId, decision: approved ? 'APPROVED' : 'REJECTED', reviewerId, reason: reason ?? null, amountCents: approved ? amountCents : 0, snapshot })));
 }
 async function config(guildId: string) { const row = await dbResult<any>(supabase.from('guild_configs').select('values').eq('guild_id', guildId).maybeSingle()); return (row?.values ?? {}) as Record<string, unknown>; }
 async function isReviewer(i: ButtonInteraction | ModalSubmitInteraction) {
@@ -74,7 +85,7 @@ async function sendFormApprovalAnnouncement(client: Client, guildId: string, use
     || process.env.CHANNEL_FORM_APPROVED_ID?.trim() || DEFAULT_FORM_APPROVED_CHANNEL_ID;
   const channel = await client.channels.fetch(channelId).catch(() => null);
   if (!channel?.isTextBased() || channel.isDMBased()) throw new Error(`Canal de aprovações ${channelId} não encontrado ou inacessível.`);
-  const art = decisionArt(); const card = embed('🎉 BOAS-VINDAS AO ESTÚDIO STREAMER!', `## Parabéns, <@${userId}>!\nSua inscrição foi aprovada e agora você faz parte do programa de criadores da **Distrito RP**.\n\n**Personagem:** ${displayName}\n**Profissão:** ${profession || 'Não informada'}\n**Categoria:** ${category}\n**Nível:** ${level.replace('_', ' ')}\n\nPrepare suas lives, acompanhe suas metas e conte novas histórias com a comunidade. Seja muito bem-vindo!`);
+  const art = decisionArt(); const card = embed('🎉 BOAS-VINDAS AO ESTÚDIO STREAMER!', `## Parabéns, <@${userId}>!\nSua inscrição foi aprovada e agora você faz parte do programa de criadores da **Distrito RP**.\n\n**Personagem:** ${displayName}\n**Profissão:** ${profession || 'Não informada'}\n**Categoria:** ${category}\n**Nível:** ${level ? level.replace('_', ' ') : 'Não se aplica'}\n\nPrepare seus conteúdos, acompanhe suas metas e conte novas histórias com a comunidade. Seja muito bem-vindo!`);
   if (art.image) card.setImage(art.image);
   await channel.send({ content: `<@${userId}>`, embeds: [card], files: art.files, allowedMentions: { users: [userId] } });
 }
@@ -102,7 +113,7 @@ async function submitForm(client: Client, guildId: string, userId: string, run: 
   const app = await dbResult<any>(supabase.from('applications').update(dbPayload({ answers: run.answers, profileImageUrl: run.answers.at(-1), status: 'PENDING', submittedAt: new Date() })).eq('id', run.id).select('*').single()); forms.delete(userId);
   const channel = await reviewChannel(guildId, 'formReviewChannelId');
   const reviewEmbed = embed('📝 NOVO FORMULÁRIO • ESTÚDIO STREAMER', `**Candidato:** <@${userId}>\n**Níveis em ordem de força:** Level 4 → Level 3 → Level 2 → Level 1\n**Categorias:** Veterano / Criador (Levels 4–3) e Iniciante (Levels 2–1)\n\n${run.answers.slice(0, -1).map((answer, n) => `**${n + 1}. ${questions[n]}**\n${answer}`).join('\n\n')}`).setImage(run.answers.at(-1) ?? null);
-  const message = await channel.send({ embeds: [reviewEmbed], components: [new ActionRowBuilder<any>().addComponents(button(`form:approve:${userId}:LEVEL_4`, 'Veterano • L4', ButtonStyle.Primary, '4️⃣'), button(`form:approve:${userId}:LEVEL_3`, 'Veterano • L3', ButtonStyle.Primary, '3️⃣'), button(`form:approve:${userId}:LEVEL_2`, 'Iniciante • L2', ButtonStyle.Success, '2️⃣'), button(`form:approve:${userId}:LEVEL_1`, 'Iniciante • L1', ButtonStyle.Success, '1️⃣')), new ActionRowBuilder<any>().addComponents(button(`form:reject:${userId}`, 'Negar formulário', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
+  const message = await channel.send({ embeds: [reviewEmbed], components: [new ActionRowBuilder<any>().addComponents(button(`form:approve:${userId}:LEVEL_4`, 'Veterano • L4', ButtonStyle.Primary, '4️⃣'), button(`form:approve:${userId}:LEVEL_3`, 'Veterano • L3', ButtonStyle.Primary, '3️⃣'), button(`form:approve:${userId}:LEVEL_2`, 'Iniciante • L2', ButtonStyle.Success, '2️⃣'), button(`form:approve:${userId}:LEVEL_1`, 'Iniciante • L1', ButtonStyle.Success, '1️⃣')), new ActionRowBuilder<any>().addComponents(button(`form:approve:${userId}:INFLUENCER`, 'Influencer', ButtonStyle.Secondary, '📸'), button(`form:reject:${userId}`, 'Negar formulário', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
   await dbResult(supabase.from('applications').update(dbPayload({ reviewChannelId: message.channelId, reviewMessageId: message.id })).eq('id', app.id));
   await sendDM(client, userId, '✅ FORMULÁRIO ENVIADO', 'Sua inscrição foi encaminhada para avaliação. Você receberá a decisão por DM.');
   await audit(guildId, 'application.submitted', userId, app.id);
@@ -120,6 +131,38 @@ async function sendApprovedMetric(client: Client, guildId: string, item: Awaited
   const remaining = (target: number, current: number) => current >= target ? '✅ Meta concluída' : `Faltam **${duration(target - current)}**`;
   const card = embed('📊 MÉTRICA APROVADA • ACOMPANHAMENTO', `**Criador:** <@${item.streamer.discordId}>\n**Perfil:** ${item.displayName} • ID ${item.cityId}\n\n**Enviado agora:** ${duration(item.durationMinutes)}\n**Semana:** ${duration(week)} / ${duration(weeklyGoal)} — ${remaining(weeklyGoal, week)}\n**Mês:** ${duration(month)} / ${duration(monthlyGoal)} — ${remaining(monthlyGoal, month)}\n**Voucher neste mês:** ${duration(voucherMinutes)} elegíveis (no máximo 2h por dia; o dia precisa somar ao menos 2h)\n\nAs horas aprovadas integralmente contam para o ranking do site; o limite diário afeta somente o voucher.`);
   await channel.send({ embeds: [card], allowedMentions: { users: [item.streamer.discordId] } });
+}
+
+async function handleCreatorDecision(client: Client, i: ButtonInteraction, type: 'LIVE' | 'INFLUENCER' | 'VIEWS', id: string, approved: boolean, reason?: string) {
+  if (!i.guildId || !i.guild) return;
+  const table = type === 'LIVE' ? 'metric_submissions' : type === 'INFLUENCER' ? 'influencer_posts' : 'view_submissions';
+  const pending = await dbResult<any>(supabase.from(table).select('*,streamer:streamers(*)').eq('id', id).eq('status', 'PENDING').maybeSingle());
+  if (!pending || pending.reviewMessageId !== i.message.id) throw new Error('Este envio já foi analisado ou não está disponível.');
+  let amountCents = 0;
+  const item = await dbResult<any>(supabase.from(table).update(dbPayload({ status: approved ? 'APPROVED' : 'REJECTED', reviewerId: i.user.id, reviewReason: approved ? null : reason, reviewedAt: new Date() })).eq('id', id).eq('status', 'PENDING').select('*,streamer:streamers(*)').single());
+  if (type === 'LIVE') {
+    const calculated = await dbResult<any>(supabase.rpc('recalculate_live_day', { p_streamer_id: item.streamerId, p_live_date: item.liveDate }));
+    amountCents = Number(calculated?.amountCents ?? 0);
+  } else if (approved && type === 'INFLUENCER') {
+    amountCents = influencerPostAmountCents(item.likes, item.comments, item.shares);
+    await dbResult(supabase.from(table).update({ calculated_amount_cents: amountCents }).eq('id', id));
+  } else if (approved) {
+    amountCents = viewsAmountCents(item.views);
+    await dbResult(supabase.from(table).update({ calculated_amount_cents: amountCents }).eq('id', id));
+  }
+  await logCreatorDecision(i.guildId, item.streamerId, type, id, approved, i.user.id, amountCents, item, reason);
+  const title = type === 'LIVE' ? 'LIVE' : type === 'INFLUENCER' ? 'POST DE INFLUENCER' : 'VIEWS';
+  const userId = item.streamer.discordId;
+  const date = item.liveDate ?? item.publishedDate ?? item.contentDate ?? '';
+  const amountText = type === 'LIVE' ? (amountCents ? formatBRL(amountCents) : 'R$ 0,00 (dia ainda não atingiu 2h)') : formatBRL(amountCents);
+  if (approved) {
+    await sendDM(client, userId, `✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Seu registro de ${title.toLowerCase()} do dia ${date} foi aprovado.\n**Valor calculado:** ${amountText}`);
+    const approvedSetting = reviewSettings[type][1];
+    const approvedChannel = await reviewChannel(i.guildId, approvedSetting);
+    await approvedChannel.send({ embeds: [embed(`✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Parabéns, <@${userId}>! Seu registro foi aprovado.\n**Data:** ${date}\n**Valor calculado:** **${amountText}**\n**Plataforma:** ${item.platform ?? '—'}`)], allowedMentions: { users: [userId] } });
+  } else await sendDM(client, userId, `❌ ${title} RECUSAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Seu registro de ${title.toLowerCase()} do dia ${date} foi recusado.\n**Motivo:** ${reason ?? 'Não informado'}\nVocê pode corrigir o envio e tentar novamente.`);
+  await i.update({ embeds: [embed(approved ? `✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}` : `❌ ${title} RECUSAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `<@${userId}> • ${date}\n**Valor:** ${amountText}${reason ? `\n**Motivo:** ${reason}` : ''}\n**Revisado por:** <@${i.user.id}>`)], components: [] });
+  await audit(i.guildId, `${type.toLowerCase()}.${approved ? 'approved' : 'rejected'}`, i.user.id, id, { amountCents, date, reason });
 }
 
 async function openTicket(i: ButtonInteraction, type: 'SUPPORT' | 'QUESTIONS') {
@@ -190,7 +233,15 @@ async function handleButton(client: Client, i: ButtonInteraction) {
   if (i.customId === 'form:start') return startForm(i);
   if (i.customId === 'live:start') return i.showModal(makeModal('live:submit', 'ESTOU ON • DISTRITO RP', [short('name', 'Nome de streamer'), short('city', 'ID na cidade'), short('link', 'Link da live'), short('title', 'Título da live')]));
   if (i.customId === 'live:stop') { if (!i.guildId) return i.reply({ content: 'Use dentro do servidor.', ephemeral: true }); const live = await finishLive(i.guildId, i.user.id); await i.reply({ content: `Live encerrada. Duração para conferência: **${Math.floor(live.durationMinutes! / 60)}h ${live.durationMinutes! % 60}min**. Registre as métricas pelo painel.`, ephemeral: true }); return audit(i.guildId, 'live.ended', i.user.id, live.id); }
-  if (i.customId === 'metric:start') return i.showModal(makeMetricModal());
+  if (i.customId === 'metric:start') return i.showModal(earningModal('LIVE'));
+  if (i.customId === 'influencer:start') return i.showModal(earningModal('INFLUENCER'));
+  if (i.customId === 'views:start') return i.showModal(earningModal('VIEWS'));
+  if (i.customId.startsWith('earning:proof:')) {
+    const [, , type, id] = i.customId.split(':');
+    const draft = await dbResult<any>(supabase.from('creator_submission_drafts').select('*').eq('id', id).eq('streamer_id', (await creatorProfile(i.guildId!, i.user.id))?.id ?? '').gt('expires_at', new Date().toISOString()).maybeSingle());
+    if (!draft || draft.submissionType !== type) return i.reply({ content: 'Este formulário expirou. Inicie um novo registro pelo painel.', ephemeral: true });
+    return i.showModal(earningProofModal(type!, id!));
+  }
   if (i.customId === 'absence:start') return i.showModal(makeModal('absence:submit', 'REGISTRAR AUSÊNCIA', [para('reason', 'Motivo da ausência'), short('return', 'Retorno previsto DD/MM/AAAA')]));
   if (['request:CAM', 'request:DV', 'request:BONUS'].includes(i.customId)) { const type = i.customId.slice('request:'.length); return i.showModal(makeModal(`request:submit:${type}`, `SOLICITAR ${type}`, [type === 'BONUS' ? para('reason', 'Descreva a bonificação') : short('reason', `Motivo do pedido ${type}`)])); }
   if (i.customId === 'ticket:SUPPORT' || i.customId === 'ticket:QUESTIONS') return openTicket(i, i.customId.endsWith('SUPPORT') ? 'SUPPORT' : 'QUESTIONS');
@@ -199,6 +250,23 @@ async function handleButton(client: Client, i: ButtonInteraction) {
   if (i.customId.startsWith('form:approve:') || i.customId.startsWith('form:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe avaliadora pode decidir.', ephemeral: true });
     const [, action, userId, selectedLevel] = i.customId.split(':'); if (action === 'reject') return i.showModal(makeModal(`form:reject:${userId}`, 'NEGAR FORMULÁRIO', [para('reason', 'Motivo enviado ao candidato')]));
+    if (selectedLevel === 'INFLUENCER') {
+      const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', i.guildId!).eq('applicant_id', userId!).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle());
+      if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Este formulário já foi analisado.', ephemeral: true });
+      const answers = Array.isArray(pending.answers) ? pending.answers : [];
+      const displayName = typeof answers[6] === 'string' ? answers[6] : typeof answers[0] === 'string' ? answers[0] : 'Influencer';
+      const profession = typeof answers[7] === 'string' ? answers[7] : '';
+      const cityId = typeof answers[5] === 'string' ? answers[5] : '';
+      const nickname = /^\d+$/.test(cityId.trim()) ? `${displayName} | ${cityId.trim()}` : displayName;
+      await i.deferUpdate();
+      const member = await i.client.guilds.fetch(i.guildId!).then(g => g.members.fetch(userId!));
+      await applyConfiguredInfluencerRole(member, displayName, cityId);
+      const application = await decideApplication(i.guildId!, userId!, i.user.id, true, undefined, undefined, 'INFLUENCER');
+      const notices = await Promise.allSettled([sendFormDecisionDM(client, userId!, true, `Parabéns! Você foi aprovado na categoria **Influencer**. Seu apelido no servidor foi atualizado para **${nickname}**. Registre seus posts pelo fluxo Influencer no painel de métricas.`), sendFormApprovalAnnouncement(client, i.guildId!, userId!, displayName, profession, 'Influencer', '')]);
+      await i.message.delete().catch(() => undefined);
+      await i.followUp({ content: `Formulário de <@${userId}> aprovado na categoria **Influencer**.`, ephemeral: true });
+      return audit(i.guildId!, 'application.approved', i.user.id, application.id, { category: 'INFLUENCER', notificationsFailed: notices.filter(result => result.status === 'rejected').length });
+    }
     const level = selectedLevel as StreamerLevel;
     if (!['LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'LEVEL_4'].includes(level)) return i.reply({ content: 'Selecione o botão do nível que a equipe aprovou.', ephemeral: true });
     const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', i.guildId!).eq('applicant_id', userId!).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle()); if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Este formulário já foi analisado.', ephemeral: true });
@@ -223,11 +291,25 @@ async function handleButton(client: Client, i: ButtonInteraction) {
     await i.followUp({ content: `Formulário de <@${userId}> aprovado como **${level.replace('_', ' ')}**. O anúncio foi ${notices[1]?.status === 'fulfilled' ? 'publicado na área de aprovados' : 'enviado com falha; confira o canal configurado'}.`, ephemeral: true });
     return audit(i.guildId!, 'application.approved', i.user.id, application.id, { level, category, announcementChannelId: DEFAULT_FORM_APPROVED_CHANNEL_ID, generalRoleId: process.env.ROLE_STREAMER_GENERAL_ID?.trim() || DEFAULT_GENERAL_STREAMER_ROLE_ID, notificationsFailed: failed.length });
   }
+  if (i.customId.startsWith('creator:approve:') || i.customId.startsWith('creator:reject:')) {
+    if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe avaliadora pode decidir.', ephemeral: true });
+    const [, action, type, id] = i.customId.split(':');
+    if (action === 'reject') return i.showModal(makeModal(`creator:reject:${type}:${id}`, 'RECUSAR REGISTRO', [para('reason', 'Motivo enviado ao criador')]));
+    return handleCreatorDecision(client, i, type as 'LIVE' | 'INFLUENCER' | 'VIEWS', id!, true);
+  }
   if (i.customId.startsWith('metric:approve:') || i.customId.startsWith('metric:reject:')) {
-    if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe avaliadora pode decidir.', ephemeral: true }); const [, action, id] = i.customId.split(':');
+    if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe avaliadora pode decidir.', ephemeral: true });
+    const [, action, id] = i.customId.split(':');
     if (action === 'reject') return i.showModal(makeModal(`metric:reject:${id}`, 'RECUSAR MÉTRICA', [para('reason', 'Motivo enviado ao streamer')]));
-    const pending = await dbResult<any>(supabase.from('metric_submissions').select('*').eq('id', id).eq('status', 'PENDING').maybeSingle()); if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Esta métrica já foi analisada.', ephemeral: true });
-    const item = await decideMetric(id!, i.user.id, true); await sendDM(client, item.streamer.discordId, '✅ MÉTRICA APROVADA', `${item.durationMinutes} minutos foram aprovados.`); await sendApprovedMetric(client, i.guildId!, item); await i.update({ embeds: [embed('✅ MÉTRICA APROVADA', `<@${item.streamer.discordId}> • ${item.durationMinutes} minutos por <@${i.user.id}>`)], components: [] }); return audit(i.guildId!, 'metric.approved', i.user.id, item.id);
+    const pending = await dbResult<any>(supabase.from('metric_submissions').select('*').eq('id', id).eq('status', 'PENDING').maybeSingle());
+    if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Esta métrica já foi analisada.', ephemeral: true });
+    const item = await decideMetric(id!, i.user.id, true);
+    if (!item.liveDate) { const date = DateTime.fromJSDate(new Date(item.submittedAt)).setZone(env.TIMEZONE).toFormat('yyyy-LL-dd'); await dbResult(supabase.from('metric_submissions').update({ live_date: date }).eq('id', item.id)); item.liveDate = date; }
+    await dbResult<any>(supabase.rpc('recalculate_live_day', { p_streamer_id: item.streamerId, p_live_date: item.liveDate }));
+    await sendDM(client, item.streamer.discordId, '✅ MÉTRICA APROVADA', `${item.durationMinutes} minutos foram aprovados.`);
+    await sendApprovedMetric(client, i.guildId!, item);
+    await i.update({ embeds: [embed('✅ MÉTRICA APROVADA', `<@${item.streamer.discordId}> • ${item.durationMinutes} minutos por <@${i.user.id}>`)], components: [] });
+    return audit(i.guildId!, 'metric.approved', i.user.id, item.id);
   }
   if (i.customId.startsWith('request:approve:') || i.customId.startsWith('request:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe avaliadora pode decidir.', ephemeral: true }); const [, action, id] = i.customId.split(':');
@@ -316,34 +398,83 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     await audit(guildId, 'live.started', i.user.id, result.live.id);
     return i.editReply(`🔴 Live registrada no site e anunciada em <#${target}> com o botão **Abrir transmissão**.`);
   }
-  if (i.customId === 'metric:submit') {
-    const hours = Number(i.fields.getTextInputValue('hours'));
-    const minutePart = Number(i.fields.getTextInputValue('minutes'));
-    const totalMinutes = hours * 60 + minutePart;
-    if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isInteger(minutePart) || minutePart < 0 || minutePart > 59 || !Number.isSafeInteger(totalMinutes) || totalMinutes < 1 || totalMinutes > 2_147_483_647 || !i.guildId) {
-      return i.reply({ content: 'Informe horas inteiras sem limite e minutos entre 0 e 59. Exemplo: 20 horas e 30 minutos.', ephemeral: true });
+  if (['earning:live', 'earning:influencer', 'earning:views'].includes(i.customId)) {
+    const type = i.customId.split(':').at(-1)!.toUpperCase() as 'LIVE' | 'INFLUENCER' | 'VIEWS';
+    const streamer = await creatorProfile(guildId, i.user.id);
+    if (!streamer) return i.reply({ content: 'Seu perfil ainda não está ativo. Aguarde a aprovação do formulário pela equipe.', ephemeral: true });
+    if (type === 'LIVE' && streamer.creatorType !== 'STREAMER') return i.reply({ content: 'Este fluxo de lives é exclusivo da categoria Streamer.', ephemeral: true });
+    if (type === 'INFLUENCER' && streamer.creatorType !== 'INFLUENCER') return i.reply({ content: 'Este fluxo de posts é exclusivo da categoria Influencer.', ephemeral: true });
+    const date = parseCreatorDate(i.fields.getTextInputValue('date'));
+    if (!date) return i.reply({ content: 'Data inválida. Use DD/MM/AAAA ou YYYY-MM-DD.', ephemeral: true });
+    let payload: Record<string, unknown> = { date, link: validHttpUrl(i.fields.getTextInputValue('link')) };
+    if (!payload.link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
+    if (type === 'LIVE') {
+      const durationMinutes = parseDuration(i.fields.getTextInputValue('duration'));
+      const viewers = Number(i.fields.getTextInputValue('viewers'));
+      const startTime = i.fields.getTextInputValue('start').trim();
+      if (!durationMinutes || !isValidClockTime(startTime) || !Number.isFinite(viewers) || viewers < 0) return i.reply({ content: 'Confira o horário HH:mm, a duração HH:mm e a média de espectadores.', ephemeral: true });
+      payload = { ...payload, startTime, durationMinutes, averageViewers: viewers };
+    } else if (type === 'INFLUENCER') {
+      const likes = nonNegative(i.fields.getTextInputValue('likes')), comments = nonNegative(i.fields.getTextInputValue('comments')), shares = nonNegative(i.fields.getTextInputValue('shares'));
+      if (likes === null || comments === null || shares === null) return i.reply({ content: 'Curtidas, comentários e reposts devem ser números inteiros iguais ou maiores que zero.', ephemeral: true });
+      const existing = await dbResult<any[]>(supabase.from('influencer_posts').select('published_date').eq('streamer_id', streamer.id).eq('published_date', date).limit(1));
+      if (existing.length) return i.reply({ content: 'Já existe um post registrado para essa data de publicação. Cada criador pode enviar um por dia.', ephemeral: true });
+      payload = { ...payload, likes, comments, shares };
+    } else {
+      const views = nonNegative(i.fields.getTextInputValue('views'));
+      if (views === null) return i.reply({ content: 'Views deve ser um número inteiro igual ou maior que zero.', ephemeral: true });
+      payload = { ...payload, views, platform: i.fields.getTextInputValue('platform').trim() };
     }
+    const draft = await dbResult<any>(supabase.from('creator_submission_drafts').insert(dbPayload({ streamerId: streamer.id, submissionType: type, payload })).select('*').single());
+    return i.reply({ content: 'Dados conferidos. Use o botão para anexar o comprovante e enviar para a fila de aprovação.', components: [new ActionRowBuilder<any>().addComponents(button(`earning:proof:${type}:${draft.id}`, 'Anexar comprovante', ButtonStyle.Primary, '📎'))], ephemeral: true });
+  }
+  if (i.customId.startsWith('earning:proof:')) {
+    const [, , type, draftId] = i.customId.split(':');
+    const streamer = await creatorProfile(guildId, i.user.id);
+    const draft = streamer && await dbResult<any>(supabase.from('creator_submission_drafts').select('*').eq('id', draftId).eq('streamer_id', streamer.id).eq('submission_type', type).gt('expires_at', new Date().toISOString()).maybeSingle());
+    if (!draft || !streamer) return i.reply({ content: 'Este formulário expirou. Inicie um novo registro pelo painel.', ephemeral: true });
     const uploaded = i.fields.getUploadedFiles('proof', true).first();
-    const isImage = uploaded && (uploaded.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(uploaded.name));
-    if (!uploaded || !isImage) return i.reply({ content: 'Anexe uma captura de tela como imagem para enviar a métrica.', ephemeral: true });
+    if (!uploaded || !(uploaded.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(uploaded.name))) return i.reply({ content: 'Anexe uma captura de tela como imagem.', ephemeral: true });
     await i.deferReply({ ephemeral: true });
-    const channel = await reviewChannel(guildId, 'metricReviewChannelId');
     const response = await fetch(uploaded.url);
-    if (!response.ok) throw new Error('Não consegui acessar o print anexado. Abra o formulário e envie a imagem novamente.');
+    if (!response.ok) throw new Error('Não consegui acessar o comprovante. Reabra o formulário e tente novamente.');
     const file = Buffer.from(await response.arrayBuffer());
     if (file.length > 10 * 1024 * 1024) throw new Error('O print precisa ter no máximo 10 MB.');
     const safeName = (uploaded.name || 'comprovante.png').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const streamer = await getOrCreateStreamer(guildId, i.user.id, i.fields.getTextInputValue('name'));
-    const metric = await dbResult<any>(supabase.from('metric_submissions').insert(dbPayload({ streamerId: streamer.id, displayName: i.fields.getTextInputValue('name'), cityId: i.fields.getTextInputValue('city'), durationMinutes: totalMinutes, proofUrl: uploaded.url })).select('*').single());
-    try {
-      const review = await channel.send({ embeds: [embed('📊 MÉTRICA AGUARDANDO APROVAÇÃO', `<@${i.user.id}>\n**${metric.displayName}** • ID ${metric.cityId}\n**${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}min**`).setImage(`attachment://${safeName}`)], files: [new AttachmentBuilder(file, { name: safeName })], components: [new ActionRowBuilder<any>().addComponents(button(`metric:approve:${metric.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`metric:reject:${metric.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
-      await dbResult(supabase.from('metric_submissions').update(dbPayload({ reviewMessageId: review.id, proofUrl: review.attachments.first()?.url ?? uploaded.url })).eq('id', metric.id));
-    } catch (error) {
-      await dbResult(supabase.from('metric_submissions').delete().eq('id', metric.id)).catch(() => undefined);
+    const payload = draft.payload as Record<string, any>;
+    const platform = type === 'VIEWS' ? payload.platform : i.fields.getTextInputValue('platform').trim();
+    const recordPayload: Record<string, unknown> = { streamerId: streamer.id, platform, proofUrl: uploaded.url, submittedById: i.user.id };
+    let table: string, title: string, details: string;
+    if (type === 'LIVE') {
+      table = 'metric_submissions'; title = 'LIVE • AGUARDANDO APROVAÇÃO';
+      Object.assign(recordPayload, { displayName: streamer.displayName, cityId: streamer.cityId, liveDate: payload.date, startTime: payload.startTime, durationMinutes: payload.durationMinutes, averageViewers: payload.averageViewers, liveLink: payload.link });
+      details = `**Data/hora:** ${payload.date} • ${payload.startTime}\n**Duração:** ${Math.floor(payload.durationMinutes / 60)}h ${payload.durationMinutes % 60}min\n**Média de espectadores:** ${payload.averageViewers}\n**Plataforma:** ${platform}\n[ Abrir live ](${payload.link})`;
+    } else if (type === 'INFLUENCER') {
+      table = 'influencer_posts'; title = 'POST INFLUENCER • AGUARDANDO APROVAÇÃO';
+      Object.assign(recordPayload, { publishedDate: payload.date, postLink: payload.link, likes: payload.likes, comments: payload.comments, shares: payload.shares });
+      details = `**Data publicada:** ${payload.date}\n**Curtidas:** ${payload.likes} • **Comentários:** ${payload.comments} • **Reposts:** ${payload.shares}\n**Plataforma:** ${platform}\n[ Abrir post ](${payload.link})`;
+    } else {
+      table = 'view_submissions'; title = 'VIEWS • AGUARDANDO APROVAÇÃO';
+      Object.assign(recordPayload, { contentDate: payload.date, contentLink: payload.link, views: payload.views });
+      details = `**Data:** ${payload.date}\n**Visualizações:** ${Number(payload.views).toLocaleString('pt-BR')}\n**Plataforma:** ${platform}\n[ Abrir conteúdo ](${payload.link})`;
+    }
+    let record: any;
+    try { record = await dbResult<any>(supabase.from(table).insert(dbPayload(recordPayload)).select('*').single()); }
+    catch (error) {
+      if (type === 'INFLUENCER' && String(error).includes('23505')) { await dbResult(supabase.from('creator_submission_drafts').delete().eq('id', draftId)); return i.editReply('Já existe um post enviado nessa data de publicação. Cada criador pode registrar apenas um por dia.'); }
       throw error;
     }
-    await audit(guildId, 'metric.submitted', i.user.id, metric.id);
-    return i.editReply('✅ Print recebido e encaminhado ao canal de aprovação. O arquivo não foi publicado neste canal.');
+    try {
+      const channel = await reviewChannel(guildId, reviewSettings[type as keyof typeof reviewSettings][0]);
+      const review = await channel.send({ embeds: [embed(`📨 ${title}`, `**Criador:** <@${i.user.id}>\n**Perfil:** ${streamer.displayName ?? i.user.username} • ID ${streamer.cityId ?? '—'}\n${details}\n\n**Comprovante anexado para conferência da equipe.**`).setImage(`attachment://${safeName}`)], files: [new AttachmentBuilder(file, { name: safeName })], components: [new ActionRowBuilder<any>().addComponents(button(`creator:approve:${type}:${record.id}`, 'Aprovar', ButtonStyle.Success, '✅'), button(`creator:reject:${type}:${record.id}`, 'Recusar', ButtonStyle.Danger, '✖️'))], allowedMentions: { users: [] } });
+      await dbResult(supabase.from(table).update(dbPayload({ reviewMessageId: review.id, proofUrl: review.attachments.first()?.url ?? uploaded.url })).eq('id', record.id));
+    } catch (error) {
+      await dbResult(supabase.from(table).delete().eq('id', record.id)).catch(() => undefined);
+      throw error;
+    }
+    await dbResult(supabase.from('creator_submission_drafts').delete().eq('id', draftId));
+    await audit(guildId, `${String(type).toLowerCase()}.submitted`, i.user.id, record.id, { platform, date: payload.date });
+    return i.editReply(`✅ Comprovante encaminhado à fila de aprovação de ${type === 'LIVE' ? 'lives' : type === 'INFLUENCER' ? 'Influencer' : 'views'}.`);
   }
   if (i.customId === 'absence:submit') {
     const [d, m, y] = i.fields.getTextInputValue('return').split('/').map(Number); const expectedReturn = new Date(y!, m! - 1, d!); if (expectedReturn < new Date() || expectedReturn.getDate() !== d) return i.reply({ content: 'Informe uma data futura no formato DD/MM/AAAA.', ephemeral: true });
@@ -383,6 +514,13 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
   if (i.customId.startsWith('form:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const userId = i.customId.split(':').at(-1)!, reason = i.fields.getTextInputValue('reason');
     const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', guildId).eq('applicant_id', userId).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle()); if (!pending) return i.reply({ content: 'Formulário já analisado.', ephemeral: true }); const done = await decideApplication(guildId, userId, i.user.id, false, reason); await sendFormDecisionDM(client, userId, false, `Desta vez não foi possível aprovar sua inscrição. **Motivo informado pela equipe:** ${reason}\n\nNão desanime: revise os pontos acima, fortaleça seu perfil/conteúdo e tente novamente quando estiver pronto. A equipe terá prazer em analisar uma nova inscrição.`); await i.reply({ content: 'Candidato recebeu no privado uma mensagem de incentivo com o motivo da decisão.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const message = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await message?.delete().catch(error => console.error('Não consegui remover o formulário reprovado da fila:', error)); } return audit(guildId, 'application.rejected', i.user.id, done.id, { reason });
+  }
+  if (i.customId.startsWith('creator:reject:')) {
+    if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true });
+    const [, , type, id] = i.customId.split(':');
+    const reason = i.fields.getTextInputValue('reason');
+    await handleCreatorDecision(client, i as any, type as 'LIVE' | 'INFLUENCER' | 'VIEWS', id!, false, reason);
+    return;
   }
   if (i.customId.startsWith('metric:reject:')) {
     if (!await isReviewer(i)) return i.reply({ content: 'Apenas a equipe pode avaliar.', ephemeral: true }); const id = i.customId.split(':').at(-1)!, reason = i.fields.getTextInputValue('reason'); const pending = await dbResult<any>(supabase.from('metric_submissions').select('*').eq('id', id).eq('status', 'PENDING').maybeSingle()); if (!pending) return i.reply({ content: 'Métrica já analisada.', ephemeral: true }); const done = await decideMetric(id, i.user.id, false, reason); await sendDM(client, done.streamer.discordId, '❌ MÉTRICA RECUSADA', `Motivo: ${reason}`); await i.reply({ content: 'Streamer notificado por DM.', ephemeral: true }); if (pending.reviewMessageId && i.channel?.isTextBased() && !i.channel.isDMBased()) { const msg = await i.channel.messages.fetch(pending.reviewMessageId).catch(() => null); await msg?.edit({ embeds: [embed('❌ MÉTRICA RECUSADA', `<@${done.streamer.discordId}>\nMotivo: ${reason}`)], components: [] }); } return;

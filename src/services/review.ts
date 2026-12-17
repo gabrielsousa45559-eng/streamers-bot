@@ -2,20 +2,34 @@ import { GuildMember } from 'discord.js';
 import { dbPayload, dbResult, supabase } from '../db';
 
 export type StreamerLevel = 'LEVEL_1' | 'LEVEL_2' | 'LEVEL_3' | 'LEVEL_4';
+export type CreatorType = 'STREAMER' | 'INFLUENCER';
 
-export async function decideApplication(guildId: string, applicantId: string, reviewerId: string, approve: boolean, reason?: string, level?: StreamerLevel) {
+export async function decideApplication(guildId: string, applicantId: string, reviewerId: string, approve: boolean, reason?: string, level?: StreamerLevel, creatorType: CreatorType = 'STREAMER') {
   const pending = await dbResult<any>(supabase.from('applications').select('*').eq('guild_id', guildId).eq('applicant_id', applicantId).eq('status', 'PENDING').order('submitted_at', { ascending: false }).limit(1).maybeSingle());
   if (!pending) throw new Error('Não há formulário pendente desta pessoa.');
-  if (approve && !level) throw new Error('Escolha o nível do streamer antes de aprovar.');
+  if (approve && creatorType === 'STREAMER' && !level) throw new Error('Escolha o nível do streamer antes de aprovar.');
   const updated = await dbResult<any>(supabase.from('applications').update(dbPayload({ status: approve ? 'APPROVED' : 'REJECTED', reviewerId, reviewReason: approve ? null : reason, reviewedAt: new Date() })).eq('id', pending.id).eq('status', 'PENDING').select('*').maybeSingle());
   if (!updated) throw new Error('Este formulário já foi analisado.');
   if (approve) {
     const answers = Array.isArray(pending.answers) ? pending.answers : [];
     const displayName = (answers.length >= 13 && typeof answers[6] === 'string' ? answers[6] : answers[0])?.slice(0, 80);
     const cityId = typeof answers[5] === 'string' ? answers[5].slice(0, 80) : undefined;
-    await dbResult(supabase.from('streamers').upsert(dbPayload({ guildId, discordId: applicantId, displayName, cityId, level, active: true, approvedAt: new Date() }), { onConflict: 'guild_id,discord_id' }).select('*').single());
+    await dbResult(supabase.from('streamers').upsert(dbPayload({ guildId, discordId: applicantId, displayName, cityId, creatorType, level: creatorType === 'STREAMER' ? level : null, active: true, approvedAt: new Date() }), { onConflict: 'guild_id,discord_id' }).select('*').single());
   }
   return updated;
+}
+
+export async function applyConfiguredInfluencerRole(member: GuildMember, displayName: string, cityId?: string) {
+  const row = await dbResult<any>(supabase.from('guild_configs').select('values').eq('guild_id', member.guild.id).maybeSingle());
+  const values = (row?.values ?? {}) as Record<string, unknown>;
+  const generalRole = process.env.ROLE_STREAMER_GENERAL_ID?.trim() || (typeof values.generalStreamerRoleId === 'string' ? values.generalStreamerRoleId : '1578855413766557743');
+  const influencerRole = process.env.ROLE_INFLUENCER_ID?.trim() || (typeof values.influencerRoleId === 'string' ? values.influencerRoleId : '');
+  const tierRoles = ['streamerLevel1RoleId', 'streamerLevel2RoleId', 'streamerLevel3RoleId', 'streamerLevel4RoleId'].map(key => values[key]).filter((value): value is string => typeof value === 'string' && value.length > 0);
+  const toRemove = tierRoles.filter(id => member.roles.cache.has(id));
+  if (toRemove.length) await member.roles.remove(toRemove, 'Perfil aprovado na categoria Influencer');
+  await member.roles.add(influencerRole ? [generalRole, influencerRole] : [generalRole], 'Formulário Influencer aprovado');
+  const numericCityId = cityId?.trim() && /^\d+$/.test(cityId.trim()) ? cityId.trim() : '';
+  await member.setNickname((numericCityId ? `${displayName} | ${numericCityId}` : displayName).slice(0, 32), 'Formulário Influencer aprovado');
 }
 
 export async function decideMetric(messageId: string, reviewerId: string, approve: boolean, reason?: string) {

@@ -35,65 +35,92 @@ app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
     const guildId = String(req.query.guildId ?? '');
     const streamer = await dbResult<any>(supabase.from('streamers').select('*').eq('guild_id', guildId).eq('discord_id', req.params.discordId).maybeSingle());
     if (!streamer) return res.status(404).json({ error: 'not_found' });
-    const now = new Date();
-    const weekStart = new Date(now); weekStart.setUTCHours(0, 0, 0, 0); weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const voucherCycleStart = DateTime.now().setZone(env.TIMEZONE).startOf('month');
+    const now = DateTime.now().setZone(env.TIMEZONE);
+    const weekStart = now.startOf('week');
+    const monthStart = now.startOf('month');
+    const voucherCycleStart = monthStart;
     const voucherCycleEnd = voucherCycleStart.plus({ months: 1 });
-    const [metrics, lives, absences, vouchers, config, weekRank, monthRank, voucherMinutes] = await Promise.all([
-      dbResult<any[]>(supabase.from('metric_submissions').select('*').eq('streamer_id', streamer.id).order('submitted_at', { ascending: false }).limit(500)),
+    const [metrics, lives, absences, vouchers, config, weekRank, monthRank, voucherMinutes, liveEarnings, postEarnings, viewEarnings] = await Promise.all([
+      dbResult<any[]>(supabase.from('metric_submissions').select('*').eq('streamer_id', streamer.id).order('submitted_at', { ascending: false }).limit(10000)),
       dbResult<any[]>(supabase.from('live_sessions').select('*').eq('streamer_id', streamer.id).order('started_at', { ascending: false }).limit(50)),
       dbResult<any[]>(supabase.from('absences').select('*').eq('streamer_id', streamer.id).eq('status', 'ACTIVE').order('created_at', { ascending: false }).limit(1)),
       dbResult<any[]>(supabase.from('vouchers').select('*').eq('streamer_id', streamer.id).order('created_at', { ascending: false }).limit(50)),
       dbResult<any>(supabase.from('guild_configs').select('weekly_goal_minutes,monthly_goal_minutes,monthly_prize_minimum_minutes').eq('guild_id', guildId).maybeSingle()),
-      getRanking(guildId, weekStart.toISOString(), now.toISOString()),
-      getRanking(guildId, monthStart.toISOString(), now.toISOString()),
+      getRanking(guildId, weekStart.toUTC().toISO()!, now.toUTC().toISO()!),
+      getRanking(guildId, monthStart.toUTC().toISO()!, now.toUTC().toISO()!),
       voucherEligibleMinutes(streamer.id, voucherCycleStart.toUTC().toJSDate(), voucherCycleEnd.toUTC().toJSDate()),
+      dbResult<any[]>(supabase.from('live_daily_earnings').select('live_date,amount_cents,considered_minutes,weighted_average_viewers').eq('streamer_id', streamer.id).order('live_date', { ascending: false }).limit(1000)),
+      dbResult<any[]>(supabase.from('influencer_posts').select('id,published_date,platform,post_link,calculated_amount_cents,status,submitted_at').eq('streamer_id', streamer.id).eq('status', 'APPROVED').order('published_date', { ascending: false }).limit(1000)),
+      dbResult<any[]>(supabase.from('view_submissions').select('id,content_date,platform,content_link,views,calculated_amount_cents,status,submitted_at').eq('streamer_id', streamer.id).eq('status', 'APPROVED').order('content_date', { ascending: false }).limit(1000)),
     ]);
-    const approvedIn = (from: Date) => metrics.filter((row: any) => row.status === 'APPROVED' && new Date(row.submittedAt) >= from).reduce((sum: number, row: any) => sum + row.durationMinutes, 0);
+    const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const approvedIn = (from: DateTime, until: DateTime) => metrics.filter((row: any) => { const date = row.liveDate ?? dayFormat.format(new Date(row.submittedAt)); return row.status === 'APPROVED' && date >= from.toFormat('yyyy-LL-dd') && date < until.toFormat('yyyy-LL-dd'); }).reduce((sum: number, row: any) => sum + row.durationMinutes, 0);
     const rankFor = (rows: any[]) => rows.find((row: any) => row.streamerId === streamer.id)?.rank ?? null;
     const voucherRequiredMinutes = voucherGoalMinutes(streamer.level);
-    res.json({ ...streamer, metrics, lives, absences, vouchers, goals: { weeklyMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyMinutes: config?.monthlyGoalMinutes ?? 4320, prizeMinimumMinutes: config?.monthlyPrizeMinimumMinutes ?? 4320 }, progress: { weeklyApprovedMinutes: approvedIn(weekStart), monthlyApprovedMinutes: approvedIn(monthStart), approvedMinutes: metrics.filter((row: any) => row.status === 'APPROVED').reduce((sum: number, row: any) => sum + row.durationMinutes, 0) }, voucherProgress: { cycle: voucherCycleStart.toFormat('yyyy-LL'), eligibleMinutes: voucherMinutes, requiredMinutes: voucherRequiredMinutes, remainingMinutes: voucherRequiredMinutes === null ? null : Math.max(0, voucherRequiredMinutes - voucherMinutes), reached: voucherRequiredMinutes !== null && voucherMinutes >= voucherRequiredMinutes }, rankings: { weekly: rankFor(weekRank), monthly: rankFor(monthRank) } });
+    const ledger = [
+      ...liveEarnings.map((row: any) => ({ id: `live-${row.liveDate}`, type: 'LIVE', date: row.liveDate, amountCents: Number(row.amountCents), status: 'APPROVED', description: `${row.consideredMinutes} min elegíveis · média ${row.weightedAverageViewers ?? '—'} espectadores` })),
+      ...postEarnings.map((row: any) => ({ id: row.id, type: 'INFLUENCER', date: row.publishedDate, amountCents: Number(row.calculatedAmountCents), status: row.status, description: `Post ${row.platform}`, link: row.postLink })),
+      ...viewEarnings.map((row: any) => ({ id: row.id, type: 'VIEWS', date: row.contentDate, amountCents: Number(row.calculatedAmountCents), status: row.status, description: `${Number(row.views).toLocaleString('pt-BR')} views · ${row.platform}`, link: row.contentLink })),
+    ].sort((a, b) => b.date.localeCompare(a.date));
+    const earnedTotalCents = ledger.reduce((sum, row) => sum + row.amountCents, 0);
+    const cycleLedger = ledger.filter(row => row.date >= voucherCycleStart.toFormat('yyyy-LL-dd') && row.date < voucherCycleEnd.toFormat('yyyy-LL-dd'));
+    const centsFor = (rows: typeof ledger, types: string[]) => rows.filter(row => types.includes(row.type)).reduce((sum, row) => sum + row.amountCents, 0);
+    const voucherCents = centsFor(ledger, ['LIVE', 'INFLUENCER']), viewsCents = centsFor(ledger, ['VIEWS']);
+    const cycleVoucherCents = centsFor(cycleLedger, ['LIVE', 'INFLUENCER']), cycleViewsCents = centsFor(cycleLedger, ['VIEWS']);
+    const earnedCycleCents = cycleVoucherCents + cycleViewsCents;
+    res.json({ ...streamer, metrics, lives, absences, vouchers, earnings: { totalCents: earnedTotalCents, cycleCents: earnedCycleCents, voucherCents, viewsCents, cycleVoucherCents, cycleViewsCents, ledger: ledger.slice(0, 200) }, goals: { weeklyMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyMinutes: config?.monthlyGoalMinutes ?? 4320, prizeMinimumMinutes: config?.monthlyPrizeMinimumMinutes ?? 4320 }, progress: { weeklyApprovedMinutes: approvedIn(weekStart, weekStart.plus({ weeks: 1 })), monthlyApprovedMinutes: approvedIn(monthStart, monthStart.plus({ months: 1 })), approvedMinutes: metrics.filter((row: any) => row.status === 'APPROVED').reduce((sum: number, row: any) => sum + row.durationMinutes, 0) }, voucherProgress: { cycle: voucherCycleStart.toFormat('yyyy-LL'), eligibleMinutes: voucherMinutes, requiredMinutes: voucherRequiredMinutes, remainingMinutes: voucherRequiredMinutes === null ? null : Math.max(0, voucherRequiredMinutes - voucherMinutes), reached: voucherRequiredMinutes !== null && voucherMinutes >= voucherRequiredMinutes }, rankings: { weekly: rankFor(weekRank), monthly: rankFor(monthRank) } });
   } catch (error) { next(error); }
 });
 
 async function getRanking(guildId: string, from: string, to: string) {
-  const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,duration_minutes,streamer:streamers!inner(*)').eq('status', 'APPROVED').eq('streamer.guild_id', guildId).gte('submitted_at', from).lt('submitted_at', to).limit(10000));
+  const rows = await dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,duration_minutes,submitted_at,live_date,streamer:streamers!inner(*)').eq('status', 'APPROVED').eq('streamer.guild_id', guildId).limit(10000));
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const startDay = day.format(new Date(from)), untilDay = day.format(new Date(to));
   const grouped = new Map<string, { streamer: any; approvedMinutes: number }>();
-  for (const row of rows) { const old = grouped.get(row.streamerId); grouped.set(row.streamerId, { streamer: row.streamer, approvedMinutes: (old?.approvedMinutes ?? 0) + row.durationMinutes }); }
+  for (const row of rows) { const liveDay = row.liveDate ?? day.format(new Date(row.submittedAt)); if (liveDay < startDay || liveDay >= untilDay) continue; const old = grouped.get(row.streamerId); grouped.set(row.streamerId, { streamer: row.streamer, approvedMinutes: (old?.approvedMinutes ?? 0) + row.durationMinutes }); }
   return [...grouped.entries()].sort((a, b) => b[1].approvedMinutes - a[1].approvedMinutes).map(([streamerId, row], index) => ({ streamerId, ...row, rank: index + 1 }));
 }
 
 app.get('/api/v1/staff/streamers', async (req, res, next) => {
   try {
     const guildId = String(req.query.guildId ?? '');
-    const now = new Date();
-    const weekStart = new Date(now); weekStart.setUTCHours(0, 0, 0, 0); weekStart.setUTCDate(weekStart.getUTCDate() - ((weekStart.getUTCDay() + 6) % 7));
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const voucherCycleStart = DateTime.now().setZone(env.TIMEZONE).startOf('month');
+    const now = DateTime.now().setZone(env.TIMEZONE);
+    const weekStart = now.startOf('week');
+    const monthStart = now.startOf('month');
+    const voucherCycleStart = monthStart;
     const voucherCycleEnd = voucherCycleStart.plus({ months: 1 });
-    const [streamers, metrics, config] = await Promise.all([
+    const [streamers, metrics, config, liveEarnings, postEarnings, viewEarnings] = await Promise.all([
       dbResult<any[]>(supabase.from('streamers').select('*').eq('guild_id', guildId).order('level', { ascending: false }).order('display_name', { ascending: true }).limit(2000)),
-      dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,status,duration_minutes,submitted_at,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).gte('submitted_at', monthStart.toISOString()).lt('submitted_at', voucherCycleEnd.toUTC().toISO()).limit(10000)),
+      dbResult<any[]>(supabase.from('metric_submissions').select('streamer_id,status,duration_minutes,submitted_at,live_date,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).limit(10000)),
       dbResult<any>(supabase.from('guild_configs').select('weekly_goal_minutes,monthly_goal_minutes').eq('guild_id', guildId).maybeSingle()),
+      dbResult<any[]>(supabase.from('live_daily_earnings').select('streamer_id,live_date,amount_cents,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).limit(10000)),
+      dbResult<any[]>(supabase.from('influencer_posts').select('streamer_id,published_date,calculated_amount_cents,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).eq('status', 'APPROVED').limit(10000)),
+      dbResult<any[]>(supabase.from('view_submissions').select('streamer_id,content_date,calculated_amount_cents,streamer:streamers!inner(guild_id)').eq('streamer.guild_id', guildId).eq('status', 'APPROVED').limit(10000)),
     ]);
     const dateForVoucher = new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
-    const level = String(req.query.level ?? '');
-    const filtered = level && ['LEVEL_1','LEVEL_2','LEVEL_3','LEVEL_4','UNASSIGNED'].includes(level) ? streamers.filter((row: any) => level === 'UNASSIGNED' ? !row.level : row.level === level) : streamers;
+    const level = String(req.query.level ?? ''), creatorType = String(req.query.creatorType ?? '');
+    const filtered = creatorType === 'INFLUENCER' || level === 'INFLUENCER' ? streamers.filter((row: any) => row.creatorType === 'INFLUENCER') : level && ['LEVEL_1','LEVEL_2','LEVEL_3','LEVEL_4','UNASSIGNED'].includes(level) ? streamers.filter((row: any) => level === 'UNASSIGNED' ? !row.level : row.level === level) : streamers;
     res.json(filtered.map((streamer: any) => {
       const own = metrics.filter((row: any) => row.streamerId === streamer.id);
       const approved = own.filter((row: any) => row.status === 'APPROVED');
-      const sum = (from: Date) => approved.filter((row: any) => new Date(row.submittedAt) >= from).reduce((total: number, row: any) => total + row.durationMinutes, 0);
+      const sum = (from: DateTime, until: DateTime) => approved.filter((row: any) => { const date = row.liveDate ?? dateForVoucher.format(new Date(row.submittedAt)); return date >= from.toFormat('yyyy-LL-dd') && date < until.toFormat('yyyy-LL-dd'); }).reduce((total: number, row: any) => total + row.durationMinutes, 0);
       const dailyVoucherMinutes = new Map<string, number>();
       for (const row of approved) {
         const submittedAt = new Date(row.submittedAt);
-        if (submittedAt < voucherCycleStart.toUTC().toJSDate()) continue;
-        const day = dateForVoucher.format(submittedAt);
+        const day = row.liveDate ?? dateForVoucher.format(submittedAt);
+        if (day < voucherCycleStart.toFormat('yyyy-LL-dd') || day >= voucherCycleEnd.toFormat('yyyy-LL-dd')) continue;
         dailyVoucherMinutes.set(day, (dailyVoucherMinutes.get(day) ?? 0) + (Number(row.durationMinutes) || 0));
       }
       const monthlyVoucherEligibleMinutes = [...dailyVoucherMinutes.values()].reduce((total, minutes) => total + (minutes >= 120 ? 120 : 0), 0);
       const monthlyVoucherRequiredMinutes = voucherGoalMinutes(streamer.level);
-      return { ...streamer, weeklyApprovedMinutes: sum(weekStart), monthlyApprovedMinutes: sum(monthStart), pendingMetrics: own.filter((row: any) => row.status === 'PENDING').length, weeklyGoalMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyGoalMinutes: config?.monthlyGoalMinutes ?? 4320, monthlyVoucherEligibleMinutes, monthlyVoucherRequiredMinutes, monthlyVoucherRemainingMinutes: monthlyVoucherRequiredMinutes === null ? null : Math.max(0, monthlyVoucherRequiredMinutes - monthlyVoucherEligibleMinutes), monthlyVoucherReached: monthlyVoucherRequiredMinutes !== null && monthlyVoucherEligibleMinutes >= monthlyVoucherRequiredMinutes };
+      const earnings = [
+        ...liveEarnings.filter((row: any) => row.streamerId === streamer.id).map((row: any) => ({ date: row.liveDate, amountCents: Number(row.amountCents) })),
+        ...postEarnings.filter((row: any) => row.streamerId === streamer.id).map((row: any) => ({ date: row.publishedDate, amountCents: Number(row.calculatedAmountCents) })),
+        ...viewEarnings.filter((row: any) => row.streamerId === streamer.id).map((row: any) => ({ date: row.contentDate, amountCents: Number(row.calculatedAmountCents) })),
+      ];
+      const cycleEarnings = earnings.filter((row: any) => row.date >= voucherCycleStart.toFormat('yyyy-LL-dd') && row.date < voucherCycleEnd.toFormat('yyyy-LL-dd'));
+      const sumType = (rows: any[], types: string[]) => rows.filter(row => types.includes(row.type)).reduce((total: number, row: any) => total + row.amountCents, 0);
+      return { ...streamer, weeklyApprovedMinutes: sum(weekStart, weekStart.plus({ weeks: 1 })), monthlyApprovedMinutes: sum(voucherCycleStart, voucherCycleEnd), pendingMetrics: own.filter((row: any) => row.status === 'PENDING').length, weeklyGoalMinutes: config?.weeklyGoalMinutes ?? 1080, monthlyGoalMinutes: config?.monthlyGoalMinutes ?? 4320, monthlyVoucherEligibleMinutes, monthlyVoucherRequiredMinutes, monthlyVoucherRemainingMinutes: monthlyVoucherRequiredMinutes === null ? null : Math.max(0, monthlyVoucherRequiredMinutes - monthlyVoucherEligibleMinutes), monthlyVoucherReached: monthlyVoucherRequiredMinutes !== null && monthlyVoucherEligibleMinutes >= monthlyVoucherRequiredMinutes, earningsTotalCents: earnings.reduce((total: number, row: any) => total + row.amountCents, 0), earningsCycleCents: cycleEarnings.reduce((total: number, row: any) => total + row.amountCents, 0), voucherEarningsCycleCents: sumType(cycleEarnings, ['LIVE','INFLUENCER']), viewsEarningsCycleCents: sumType(cycleEarnings, ['VIEWS']) };
     }));
   } catch (error) { next(error); }
 });

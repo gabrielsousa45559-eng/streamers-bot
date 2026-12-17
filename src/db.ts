@@ -6,7 +6,7 @@ export const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE
   auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
 });
 
-const jsonColumns = new Set(['values', 'answers', 'details']);
+const jsonColumns = new Set(['values', 'answers', 'details', 'payload', 'snapshot']);
 
 function camelKey(value: string) { return value.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase()); }
 function snakeKey(value: string) { return value.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`); }

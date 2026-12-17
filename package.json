@@ -11,7 +11,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "tsx src/index.ts",
     "start:shard": "npm start",
-    "commands": "tsx src/deploy-commands.ts"
+    "commands": "tsx src/deploy-commands.ts",
+    "test:earnings": "node --import tsx --test src/services/creator-earnings.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

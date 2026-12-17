@@ -25,3 +25,15 @@ O comando `/config publicar-todos` publica ou atualiza os painéis nos canais co
 O Express fornece endpoints privados em `/api/v1` com bearer token, incluindo lives, métricas, rankings, ausências, vouchers e relatórios. No ambiente do site, `BOT_API_URL` aponta para o endereço do bot e `BOT_API_TOKEN` recebe o mesmo valor de `API_BEARER_TOKEN`. Não envie o `.env` para o GitHub.
 
 Consulte o [guia geral](../README.md) e o [guia do site](../site/README.md) para separar hospedagem e variáveis.
+
+## Lives, Influencer e views
+
+O painel **Métricas** mantém os mesmos componentes visuais e agora oferece três fluxos dentro do painel: **Lives • Streamer**, **Posts • Influencer** e **Registrar Views**. O envio é privado até o comprovante ser encaminhado à respectiva fila. Staff aprova ou recusa, registra a decisão e o bot avisa o criador; aprovações também geram uma mensagem no canal de aprovados daquele fluxo.
+
+Antes do primeiro uso, execute [a migração SQL](supabase/migrations/20261217_creator_earnings.sql) uma vez em Supabase → SQL Editor → New query → Run. Ela adiciona o tipo de criador, campos de métricas, tabelas de posts/views/extrato/logs e a função que recalcula o valor diário das lives. Depois reinicie o bot. As tabelas `influencer_posts`, `view_submissions`, `live_daily_earnings`, `creator_submission_drafts` e `creator_approval_logs` são acessadas pelo bot usando a chave privada `SUPABASE_SERVICE_ROLE_KEY`.
+
+Configure os canais novos com `/config canal`: **Revisão • Influencer**, **Aprovadas • Influencer**, **Revisão • Views** e **Aprovadas • Views**. A fila de lives continua usando os canais de métricas existentes. O cargo de Influencer é opcional e pode ser configurado em `/config cargo`.
+
+O cálculo puro está em `src/services/creator-earnings.ts`; a suíte focada nos casos de borda roda com `npm run test:earnings`. Para atualizar os comandos do servidor, rode `npm run commands` uma vez e reinicie o bot.
+
+Os valores seguem a configuração pedida: lives somam até 120 minutos por dia em ordem de início, calculam média de espectadores ponderada pelo tempo e aplicam a faixa diária; post paga 25 centavos por interação até R$ 33,33; views pagam R$ 1,00 por mil visualizações. O extrato mostra apenas ganhos aprovados e é servido pela API autenticada consumida tanto pelo painel do criador quanto pelo da staff.
