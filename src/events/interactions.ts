@@ -27,14 +27,17 @@ const short = (id: string, label: string, required = true): Field => [id, label,
 const para = (id: string, label: string, required = true): Field => [id, label, TextInputStyle.Paragraph, required];
 function makeModal(id: string, title: string, fields: Field[]) { return new ModalBuilder().setCustomId(id).setTitle(title).addComponents(...fields.map(([key, label, style, required]) => new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setStyle(style).setRequired(required)))); }
 function earningModal(type: 'LIVE' | 'INFLUENCER' | 'VIEWS') {
-  const modal = new ModalBuilder().setCustomId(`earning:${type.toLowerCase()}`).setTitle(type === 'LIVE' ? 'LIVE • DADOS (1/2)' : type === 'INFLUENCER' ? 'MÉTRICA • POST' : 'MÉTRICA • VIEWS');
+  const modal = new ModalBuilder().setCustomId(`earning:${type.toLowerCase()}`).setTitle(type === 'LIVE' ? 'MÉTRICA • LIVE' : type === 'INFLUENCER' ? 'MÉTRICA • POST' : 'MÉTRICA • VIEWS');
   const inputs: Array<{ id: string; label: string; placeholder?: string }> = type === 'LIVE'
-    ? [{ id: 'date', label: 'Data da live DD/MM/AAAA' }, { id: 'start', label: 'Hora de início HH:mm' }, { id: 'end', label: 'Hora de finalização HH:mm' }, { id: 'duration', label: 'Duração da live HH:mm' }, { id: 'viewers', label: 'Média de espectadores' }]
+    ? [{ id: 'dateTime', label: 'Data e início DD/MM/AAAA HH:mm', placeholder: 'Ex.: 17/12/2026 19:30' }, { id: 'endDuration', label: 'Finalização e duração', placeholder: 'Ex.: 22:00, 02:30' }, { id: 'audienceViews', label: 'Média de espectadores e visualizações', placeholder: 'Ex.: 15, 8500' }, { id: 'link', label: 'Link da live', placeholder: 'https://...' }]
     : type === 'INFLUENCER'
       ? [{ id: 'date', label: 'Data de publicação DD/MM/AAAA' }, { id: 'link', label: 'Link do post' }, { id: 'engagement', label: 'Curtidas, comentários, reposts', placeholder: 'Ex.: 100, 20, 5' }, { id: 'platform', label: 'Plataforma do post' }]
       : [{ id: 'date', label: 'Data do conteúdo DD/MM/AAAA' }, { id: 'link', label: 'Link do conteúdo' }, { id: 'views', label: 'Total de visualizações' }, { id: 'platform', label: 'Plataforma do conteúdo' }];
   for (const input of inputs) { const field = new TextInputBuilder().setCustomId(input.id).setStyle(TextInputStyle.Short).setRequired(true); if (input.placeholder) field.setPlaceholder(input.placeholder); modal.addLabelComponents(new LabelBuilder().setLabel(input.label).setTextInputComponent(field)); }
-  if (type !== 'LIVE') modal.addLabelComponents(new LabelBuilder().setLabel('Comprovante • envie uma foto/print').setDescription('Anexe a imagem que comprova este post/conteúdo.').setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
+  modal.addLabelComponents(new LabelBuilder()
+    .setLabel(type === 'LIVE' ? 'COMPROVANTE OBRIGATÓRIO • foto/print da live' : 'Comprovante • envie uma foto/print')
+    .setDescription(type === 'LIVE' ? 'Anexe a imagem que comprova a transmissão. O envio não será aceito sem ela.' : 'Anexe a imagem que comprova este post/conteúdo.')
+    .setFileUploadComponent(new FileUploadBuilder().setCustomId('proof').setMinValues(1).setMaxValues(1).setFileTypes('image').setRequired(true)));
   return modal;
 }
 function liveDetailsModal(id: string) {
@@ -64,6 +67,7 @@ async function creatorProfile(guildId: string, userId: string) {
     return value && !value.includes('[INSERIR') ? value : typeof settings[key] === 'string' ? settings[key] as string : '';
   };
   const influencerRoleId = roleId('influencerRoleId', 'ROLE_INFLUENCER_ID');
+  const generalRoleId = roleId('generalStreamerRoleId', 'ROLE_STREAMER_GENERAL_ID');
   const tierRoles = [
     ['LEVEL_4', roleId('streamerLevel4RoleId', 'ROLE_STREAMER_LEVEL_4_ID')],
     ['LEVEL_3', roleId('streamerLevel3RoleId', 'ROLE_STREAMER_LEVEL_3_ID')],
@@ -71,7 +75,9 @@ async function creatorProfile(guildId: string, userId: string) {
     ['LEVEL_1', roleId('streamerLevel1RoleId', 'ROLE_STREAMER_LEVEL_1_ID')],
   ] as const;
   const level = tierRoles.find(([, id]) => id && member.roles.cache.has(id))?.[0] ?? null;
-  const creatorType = influencerRoleId && member.roles.cache.has(influencerRoleId) ? 'INFLUENCER' : level ? 'STREAMER' : null;
+  const hasGeneralStreamerRole = generalRoleId && member.roles.cache.has(generalRoleId);
+  const staffCanSubmitMetrics = member.permissions.has(PermissionFlagsBits.Administrator) || member.permissions.has(PermissionFlagsBits.ManageGuild);
+  const creatorType = influencerRoleId && member.roles.cache.has(influencerRoleId) ? 'INFLUENCER' : level || hasGeneralStreamerRole || staffCanSubmitMetrics ? 'STREAMER' : null;
   if (!creatorType) return null;
   const nickname = member.nickname ?? member.user.username;
   const city = /^(.*?)\s*\|\s*(\d+)$/.exec(nickname);
@@ -532,24 +538,32 @@ async function handleModal(client: Client, i: ModalSubmitInteraction) {
     if (!streamer) return i.reply({ content: await explainMissingCreatorProfile(guildId, i.user.id), ephemeral: true });
     if (type === 'LIVE' && streamer.creatorType !== 'STREAMER') return i.reply({ content: 'Este fluxo de lives é exclusivo da categoria Streamer.', ephemeral: true });
     if (type === 'INFLUENCER' && streamer.creatorType !== 'INFLUENCER') return i.reply({ content: 'Este fluxo de posts é exclusivo da categoria Influencer.', ephemeral: true });
-    const date = parseCreatorDate(i.fields.getTextInputValue('date'));
-    if (!date) return i.reply({ content: 'Data inválida. Use DD/MM/AAAA ou YYYY-MM-DD.', ephemeral: true });
-    let payload: Record<string, any> = { date };
     if (type === 'LIVE') {
-      const viewers = Number(i.fields.getTextInputValue('viewers'));
-      const startTime = i.fields.getTextInputValue('start').trim();
-      const endTime = i.fields.getTextInputValue('end').trim();
-      const enteredDuration = parseDuration(i.fields.getTextInputValue('duration'));
-      if (!isValidClockTime(startTime) || !isValidClockTime(endTime) || !enteredDuration || !Number.isFinite(viewers) || viewers < 0) return i.reply({ content: 'Confira início e finalização (HH:mm), duração (HH:mm) e média de espectadores.', ephemeral: true });
+      const dateTime = /^(.*?)\s+(\d{2}:\d{2})$/.exec(i.fields.getTextInputValue('dateTime').trim());
+      const date = dateTime ? parseCreatorDate(dateTime[1]!) : null;
+      const startTime = dateTime?.[2] ?? '';
+      if (!date || !isValidClockTime(startTime)) return i.reply({ content: 'Informe a data e o início juntos. Exemplo: 17/12/2026 19:30.', ephemeral: true });
+      const endAndDuration = /^(\d{2}:\d{2})\s*[,/;]\s*(\d{1,9}:\d{2})$/.exec(i.fields.getTextInputValue('endDuration').trim());
+      const endTime = endAndDuration?.[1] ?? '';
+      const enteredDuration = endAndDuration ? parseDuration(endAndDuration[2]!) : null;
+      const audienceAndViews = /^(\d+)\s*[,/;]\s*(\d+)$/.exec(i.fields.getTextInputValue('audienceViews').trim());
+      const viewers = audienceAndViews ? nonNegative(audienceAndViews[1]!) : null;
+      const views = audienceAndViews ? nonNegative(audienceAndViews[2]!) : null;
+      const link = validHttpUrl(i.fields.getTextInputValue('link'));
+      if (!isValidClockTime(endTime) || !enteredDuration || viewers === null || views === null || !link) return i.reply({ content: 'Confira finalização e duração (ex.: 22:00, 02:30), média e visualizações (ex.: 15, 8500) e link da live.', ephemeral: true });
       const toMinutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
       let durationMinutes = toMinutes(endTime) - toMinutes(startTime);
       if (durationMinutes < 0) durationMinutes += 24 * 60; // Live que terminou depois da meia-noite.
       if (durationMinutes === 0) return i.reply({ content: 'O horário de finalização precisa ser diferente do início.', ephemeral: true });
       if (enteredDuration !== durationMinutes) return i.reply({ content: `A duração informada não bate com os horários. Entre ${startTime} e ${endTime}, a live durou ${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min.`, ephemeral: true });
-      payload = { ...payload, startTime, endTime, durationMinutes, averageViewers: viewers };
-      const draft = await dbResult<any>(supabase.from('creator_submission_drafts').insert(dbPayload({ streamerId: streamer.id, submissionType: 'LIVE', payload })).select('*').single());
-      return i.reply({ content: `**Etapa 1/2 salva:** duração de ${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min. Clique abaixo para informar o link e as visualizações e anexar a **foto/print obrigatório**.`, components: [new ActionRowBuilder<any>().addComponents(button(`earning:live:proof:${draft.id}`, 'Etapa 2/2 • Views + comprovante', ButtonStyle.Primary, '📎'))], ephemeral: true });
-    } else if (type === 'INFLUENCER') {
+      const payload = { date, startTime, endTime, durationMinutes, averageViewers: viewers, totalViews: views, link };
+      const uploaded = i.fields.getUploadedFiles('proof', true).first();
+      return submitCreatorRecord(client, i, guildId, type, streamer, payload, uploaded);
+    }
+    const date = parseCreatorDate(i.fields.getTextInputValue('date'));
+    if (!date) return i.reply({ content: 'Data inválida. Use DD/MM/AAAA ou YYYY-MM-DD.', ephemeral: true });
+    let payload: Record<string, any> = { date };
+    if (type === 'INFLUENCER') {
       const link = validHttpUrl(i.fields.getTextInputValue('link'));
       if (!link) return i.reply({ content: 'Informe um link http(s) válido.', ephemeral: true });
       const engagement = /^(\d+)\s*[,/]\s*(\d+)\s*[,/]\s*(\d+)$/.exec(i.fields.getTextInputValue('engagement').trim());
