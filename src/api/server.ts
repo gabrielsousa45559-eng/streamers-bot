@@ -83,6 +83,7 @@ app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
     const now = DateTime.now().setZone(env.TIMEZONE);
     const weekStart = now.startOf('week');
     const monthStart = now.startOf('month');
+    const rankingEnd = now.startOf('day').plus({ days: 1 });
     const voucherCycleStart = monthStart;
     const voucherCycleEnd = voucherCycleStart.plus({ months: 1 });
     const [metrics, lives, absences, vouchers, config, weekRank, monthRank, voucherMinutes, savedLiveEarnings, postEarnings, viewEarnings] = await Promise.all([
@@ -91,8 +92,8 @@ app.get('/api/v1/streamers/:discordId', async (req, res, next) => {
       dbResult<any[]>(supabase.from('absences').select('*').eq('streamer_id', streamer.id).eq('status', 'ACTIVE').order('created_at', { ascending: false }).limit(1)),
       dbResult<any[]>(supabase.from('vouchers').select('*').eq('streamer_id', streamer.id).order('created_at', { ascending: false }).limit(50)),
       dbResult<any>(supabase.from('guild_configs').select('weekly_goal_minutes,monthly_goal_minutes,monthly_prize_minimum_minutes').eq('guild_id', guildId).maybeSingle()),
-      getRanking(guildId, weekStart.toUTC().toISO()!, now.toUTC().toISO()!),
-      getRanking(guildId, monthStart.toUTC().toISO()!, now.toUTC().toISO()!),
+      getRanking(guildId, weekStart.toUTC().toISO()!, rankingEnd.toUTC().toISO()!),
+      getRanking(guildId, monthStart.toUTC().toISO()!, rankingEnd.toUTC().toISO()!),
       voucherEligibleMinutes(streamer.id, voucherCycleStart.toUTC().toJSDate(), voucherCycleEnd.toUTC().toJSDate()),
       dbResult<any[]>(supabase.from('live_daily_earnings').select('live_date,amount_cents,considered_minutes,weighted_average_viewers').eq('streamer_id', streamer.id).order('live_date', { ascending: false }).limit(1000)),
       dbResult<any[]>(supabase.from('influencer_posts').select('id,published_date,platform,post_link,likes,comments,shares,calculated_amount_cents,status,submitted_at').eq('streamer_id', streamer.id).eq('status', 'APPROVED').order('published_date', { ascending: false }).limit(1000)),
@@ -233,9 +234,12 @@ app.get('/api/v1/metrics', async (req, res, next) => {
 
 app.get('/api/v1/rankings', async (req, res, next) => {
   try {
-    const from = String(req.query.from ?? new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString());
-    const to = String(req.query.to ?? new Date().toISOString());
-    res.json((await getRanking(String(req.query.guildId ?? ''), from, to)).slice(0, 10));
+    const now = DateTime.now().setZone(env.TIMEZONE);
+    const period = req.query.period === 'week' || req.query.period === 'month' ? req.query.period : null;
+    const start = period ? now.startOf(period === 'week' ? 'week' : 'month') : req.query.from ? DateTime.fromISO(String(req.query.from)).setZone(env.TIMEZONE) : now.startOf('month');
+    const end = period || !req.query.to ? now.startOf('day').plus({ days: 1 }) : DateTime.fromISO(String(req.query.to)).setZone(env.TIMEZONE).startOf('day').plus({ days: 1 });
+    if (!start.isValid || !end.isValid || end.toMillis() <= start.toMillis()) return res.status(400).json({ error: 'invalid_ranking_period' });
+    res.json((await getRanking(String(req.query.guildId ?? ''), start.toUTC().toISO()!, end.toUTC().toISO()!)).slice(0, 10));
   } catch (error) { next(error); }
 });
 
