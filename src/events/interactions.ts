@@ -7,7 +7,7 @@ import { env } from '../config';
 import { button, embed, linkButton, validHttpUrl } from '../lib/ui';
 import { finishLive, getOrCreateStreamer, leaderboard, openLive, periodMinutes, voucherEligibleMinutes } from '../services/streamers';
 import { applyConfiguredInfluencerRole, applyConfiguredStreamerRole, decideApplication, decideMetric, type StreamerLevel } from '../services/review';
-import { calculateLiveDay, formatBRL, influencerPostAmountCents, isValidClockTime, parseCreatorDate, parseDuration, viewsAmountCents } from '../services/creator-earnings';
+import { calculateLiveDay, creatorCycleCapCents, formatBRL, influencerPostAmountCents, isValidClockTime, parseCreatorDate, parseDuration, viewsAmountCents } from '../services/creator-earnings';
 import { setConfig, setGoals, setPanelText } from '../services/panels';
 import { panelTitles } from '../panels/content';
 import { publicPanelKinds, publishPanel } from '../panels/publish';
@@ -229,6 +229,24 @@ async function submitForm(client: Client, guildId: string, userId: string, run: 
   await audit(guildId, 'application.submitted', userId, app.id);
 }
 function bounds(period: 'week' | 'month') { const now = DateTime.now().setZone(env.TIMEZONE); const start = period === 'week' ? now.startOf('week') : now.startOf('month'); const end = period === 'week' ? start.plus({ weeks: 1 }) : start.plus({ months: 1 }); return { from: start.toUTC().toJSDate(), until: end.toUTC().toJSDate() }; }
+async function currentCycleEarningsCents(streamerId: string) {
+  const cycle = bounds('month');
+  const fromDate = DateTime.fromJSDate(cycle.from).setZone(env.TIMEZONE).toFormat('yyyy-LL-dd');
+  const untilDate = DateTime.fromJSDate(cycle.until).setZone(env.TIMEZONE).toFormat('yyyy-LL-dd');
+  const [lives, posts, views] = await Promise.all([
+    dbResult<any[]>(supabase.from('live_daily_earnings').select('amount_cents').eq('streamer_id', streamerId).gte('live_date', fromDate).lt('live_date', untilDate).limit(1000)),
+    dbResult<any[]>(supabase.from('influencer_posts').select('likes,comments,shares').eq('streamer_id', streamerId).eq('status', 'APPROVED').gte('published_date', fromDate).lt('published_date', untilDate).limit(1000)),
+    dbResult<any[]>(supabase.from('view_submissions').select('views').eq('streamer_id', streamerId).eq('status', 'APPROVED').gte('content_date', fromDate).lt('content_date', untilDate).limit(1000)),
+  ]);
+  return lives.reduce((sum, row) => sum + (Number(row.amountCents) || 0), 0)
+    + posts.reduce((sum, row) => sum + influencerPostAmountCents(Number(row.likes) || 0, Number(row.comments) || 0, Number(row.shares) || 0), 0)
+    + views.reduce((sum, row) => sum + viewsAmountCents(Number(row.views) || 0), 0);
+}
+async function notifyCycleCapReached(client: Client, userId: string, capCents: number | null, beforeCents: number, afterCents: number) {
+  if (capCents === null || beforeCents >= capCents || afterCents < capCents) return;
+  const user = await client.users.fetch(userId);
+  await user.send({ embeds: [embed('🏆 TETO DE GANHOS DO CICLO ATINGIDO', `Parabéns! Você completou o teto mensal da sua categoria: **${formatBRL(capCents)}**.\n\nO limite considera em conjunto os ganhos de **Lives, Influencer e Views**. Os registros continuam visíveis no site; novos ganhos deste ciclo não aumentam o valor acima do teto. O ciclo reinicia no próximo mês.`)] });
+}
 function voucherMinimumMinutes(level: unknown) { return level === 'LEVEL_1' || level === 'LEVEL_2' ? 35 * 60 : level === 'LEVEL_3' || level === 'LEVEL_4' ? 48 * 60 : null; }
 function durationLabel(minutes: number) { return `${Math.floor(minutes / 60)}h ${minutes % 60}min`; }
 async function showRanking(i: ButtonInteraction) { const w = bounds('week'), m = bounds('month'); const [weekly, monthly] = await Promise.all([leaderboard(w.from, w.until), leaderboard(m.from, m.until)]); const list = (rows: typeof weekly) => rows.length ? rows.map((x, n) => `**${n + 1}.** ${x.streamer.displayName ?? ''} <@${x.streamer.discordId}> — **${(x.minutes / 60).toFixed(1)}h**`).join('\n') : '_Ainda sem métricas aprovadas._'; return i.reply({ embeds: [embed('🏆 RANKING DE STREAMERS', `**SEMANA**\n${list(weekly)}\n\n**MÊS**\n${list(monthly)}`)], ephemeral: true }); }
@@ -257,6 +275,8 @@ async function handleCreatorDecision(client: Client, i: ButtonInteraction, type:
   const table = type === 'LIVE' ? 'metric_submissions' : type === 'INFLUENCER' ? 'influencer_posts' : 'view_submissions';
   const pending = await dbResult<any>(supabase.from(table).select('*,streamer:streamers(*)').eq('id', id).eq('status', 'PENDING').maybeSingle());
   if (!pending || (pending.reviewMessageId && pending.reviewMessageId !== i.message.id)) throw new Error('Este envio já foi analisado ou não está disponível.');
+  const capCents = creatorCycleCapCents(pending.streamer.level, pending.streamer.creatorType);
+  const previousCycleEarningsCents = approved ? await currentCycleEarningsCents(pending.streamerId) : 0;
   let amountCents = 0;
   const item = await dbResult<any>(supabase.from(table).update(dbPayload({ status: approved ? 'APPROVED' : 'REJECTED', reviewerId: i.user.id, reviewReason: approved ? null : reason, reviewedAt: new Date() })).eq('id', id).eq('status', 'PENDING').select('*,streamer:streamers(*)').single());
   if (type === 'LIVE') {
@@ -280,6 +300,8 @@ async function handleCreatorDecision(client: Client, i: ButtonInteraction, type:
     const approvedChannel = await reviewChannel(i.guildId, approvedSetting);
     const { card, files } = approvedCreatorMetric(type, item, amountText, userId);
     await approvedChannel.send({ embeds: [card], files, allowedMentions: { users: [userId] } });
+    const currentEarnings = await currentCycleEarningsCents(item.streamerId);
+    await notifyCycleCapReached(client, userId, capCents, previousCycleEarningsCents, currentEarnings);
   } else await sendDM(client, userId, `❌ ${title} RECUSAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `Seu registro de ${title.toLowerCase()} do dia ${date} foi recusado.\n**Motivo:** ${reason ?? 'Não informado'}\nVocê pode corrigir o envio e tentar novamente.`);
   await i.update({ embeds: [embed(approved ? `✅ ${title} APROVAD${type === 'INFLUENCER' ? 'O' : 'A'}` : `❌ ${title} RECUSAD${type === 'INFLUENCER' ? 'O' : 'A'}`, `<@${userId}> • ${date}\n**Valor:** ${amountText}${reason ? `\n**Motivo:** ${reason}` : ''}\n**Revisado por:** <@${i.user.id}>`)], components: [] });
   await audit(i.guildId, `${type.toLowerCase()}.${approved ? 'approved' : 'rejected'}`, i.user.id, id, { amountCents, date, reason });
@@ -430,12 +452,16 @@ async function handleButton(client: Client, i: ButtonInteraction) {
     if (action === 'reject') return i.showModal(makeModal(`metric:reject:${id}`, 'RECUSAR MÉTRICA', [para('reason', 'Motivo enviado ao streamer')]));
     const pending = await dbResult<any>(supabase.from('metric_submissions').select('*').eq('id', id).eq('status', 'PENDING').maybeSingle());
     if (!pending || pending.reviewMessageId !== i.message.id) return i.reply({ content: 'Esta métrica já foi analisada.', ephemeral: true });
+    const streamerProfile = await dbResult<any>(supabase.from('streamers').select('level,creator_type').eq('id', pending.streamerId).maybeSingle());
+    const capCents = creatorCycleCapCents(streamerProfile?.level, streamerProfile?.creatorType);
+    const previousCycleEarningsCents = await currentCycleEarningsCents(pending.streamerId);
     const item = await decideMetric(id!, i.user.id, true);
     if (!item.liveDate) { const date = DateTime.fromJSDate(new Date(item.submittedAt)).setZone(env.TIMEZONE).toFormat('yyyy-LL-dd'); await dbResult(supabase.from('metric_submissions').update({ live_date: date }).eq('id', item.id)); item.liveDate = date; }
     const daily = await dbResult<any>(supabase.rpc('recalculate_live_day', { p_streamer_id: item.streamerId, p_live_date: item.liveDate }));
     const amountText = Number(daily?.amountCents ?? 0) > 0 ? formatBRL(Number(daily.amountCents)) : 'R$ 0,00 (dia ainda não atingiu 2h)';
     await sendCreatorMetricApprovalDM(client, item.streamer.discordId, 'LIVE', item, amountText);
     await sendApprovedMetric(client, i.guildId!, item, amountText);
+    await notifyCycleCapReached(client, item.streamer.discordId, capCents, previousCycleEarningsCents, await currentCycleEarningsCents(item.streamerId));
     await i.update({ embeds: [embed('✅ MÉTRICA APROVADA', `<@${item.streamer.discordId}> • ${item.durationMinutes} minutos por <@${i.user.id}>`)], components: [] });
     return audit(i.guildId!, 'metric.approved', i.user.id, item.id);
   }

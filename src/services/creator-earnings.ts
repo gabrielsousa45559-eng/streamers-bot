@@ -19,6 +19,15 @@ export type LiveDayCalculation = {
 const DAILY_LIVE_LIMIT_MINUTES = 120;
 const INFLUENCER_POST_LIMIT_CENTS = 3333;
 
+/** Maximum combined voucher + views payout for each creator tier, per monthly cycle. */
+export function creatorCycleCapCents(level: string | null | undefined, creatorType?: string | null): number | null {
+  if (creatorType === 'INFLUENCER') return 100_000;
+  if (level === 'LEVEL_1') return 30_000;
+  if (level === 'LEVEL_2') return 50_000;
+  if (level === 'LEVEL_3' || level === 'LEVEL_4') return 100_000;
+  return null;
+}
+
 export function parseCreatorDate(input: string): string | null {
   const value = input.trim();
   let year: number, month: number, day: number;
